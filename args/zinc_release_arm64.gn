@@ -17,7 +17,9 @@ is_desktop_android = true
 
 # Identity. Installs side by side with Chrome and Chromium.
 chrome_public_manifest_package = "app.zinc.browser"
-android_channel = "stable"
+# Leave android_channel at "default": "stable" turns on Chrome's release
+# expectation checks, which expect 32-bit Trichrome and WebView targets that
+# a 64-bit-only desktop-Android build does not define.
 is_chrome_branded = false
 use_official_google_api_keys = false
 
