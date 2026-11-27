@@ -7,7 +7,7 @@ first. The scripts in `scripts/` wrap every step.
 
 - Linux x86-64 (Ubuntu 22.04 or newer works best; Chromium does not support
   building Android on macOS or Windows).
-- About 150 GB of free disk space for the checkout and one build directory.
+- About 100 GB of free disk space for the checkout and one build directory.
 - 16 GB of RAM or more (32 GB recommended) and as many CPU cores as you can
   get. A first release build takes several hours on an 8-core machine.
 - [depot_tools](https://commondatastorage.googleapis.com/chrome-infra-docs/flat/depot_tools/docs/html/depot_tools_tutorial.html#_setting_up)
@@ -26,10 +26,10 @@ export ZINC_CHROMIUM_DIR=/data/chromium
 scripts/fetch_chromium.sh
 ```
 
-This runs `fetch android` (the first time only), checks out the version in
-`CHROMIUM_VERSION`, syncs its dependencies, installs the build dependencies
-with `install-build-deps.sh --android` (pass `--no-install-deps` to skip; it
-needs `sudo`), and runs the hooks.
+This downloads only the release in `CHROMIUM_VERSION` (no history), syncs its
+Android dependencies, installs the build dependencies with
+`install-build-deps.sh --android` (pass `--no-install-deps` to skip; it needs
+`sudo`), and runs the hooks. Running it again resets `src/` to that release.
 
 ## 2. Apply Zinc
 
@@ -62,6 +62,7 @@ The APK is copied to `dist/`. Install it with `adb install -r dist/<apk>`.
 | --- | --- |
 | `args/zinc_release_arm64.gn` | Phones. Official, optimized build. Package `app.zinc.browser`. |
 | `args/zinc_release_x64.gn` | Android emulator, ChromeOS, x86-64 devices. |
+| `args/zinc_ci_arm64.gn` | What the *Build APK* GitHub workflow builds: arm64 without link-time optimization. |
 | `args/zinc_debug_arm64.gn` | Development: component build, DCHECKs, lint and warnings-as-errors on. Package `app.zinc.browser.dev`, so it installs next to a release build. |
 
 Any other target works too, e.g. `scripts/build.sh args/zinc_debug_arm64.gn
@@ -112,16 +113,30 @@ apksigner sign --ks zinc-release.jks --out Zinc-signed.apk dist/Zinc-*.apk
 4. Build, test on a device, and commit the updated `patches/` and
    `CHROMIUM_VERSION`.
 
-## Building in CI
+## Building on GitHub
 
-`.github/workflows/ci.yml` can build the APK on a self-hosted runner. Hosted
-GitHub runners are far too small for Chromium. To set one up:
+The *Build APK* workflow (`.github/workflows/build-apk.yml`) builds the arm64
+APK on GitHub's free runners, which public repositories can use without
+limits. Start it from the repository's Actions tab: *Build APK*, then *Run
+workflow*. When it finishes, the APK is attached to the run as the `zinc-apk`
+artifact.
 
-1. Prepare a Linux x86-64 machine as in *Requirements*, with depot_tools on
-   the runner's `PATH` and `src/build/install-build-deps.sh --android` run
-   once.
-2. Register it as a self-hosted runner with the label `zinc-builder`.
-3. Optionally set the repository variable `ZINC_CHROMIUM_DIR` (default
-   `/opt/zinc/chromium`).
-4. Run the CI workflow manually with *Build the APK* checked. The APK is
-   uploaded as the `zinc-apk` artifact.
+It uses `args/zinc_ci_arm64.gn`: the same app as the release configuration,
+without link-time optimization, which saves hours on a 4-core runner.
+
+A free runner has 4 cores and stops each job after 6 hours, while building
+Chromium on 4 cores takes the better part of a day. The build therefore runs
+in up to 8 chained stages (`build-stage.yml`). Each stage:
+
+1. joins the runner's disks into one ~100 GB volume and adds swap
+   (`scripts/ci/prepare_disk.sh`);
+2. fetches Chromium and applies Zinc with the regular scripts;
+3. sets every source file's timestamp to the same date in the past
+   (`scripts/ci/normalize_mtimes.sh`), unpacks the previous stage's build
+   output (`restore_out.sh`), and lets Ninja continue for about 5 hours
+   (`build_stage.sh`). Because the sources are always older than the
+   carried-over output, Ninja only builds what is left;
+4. packs its output for the next stage (`save_out.sh`), or uploads the APK.
+
+The first stage compiles the Java code before anything else, so errors in
+Zinc's Java show up in the first hours.

@@ -61,7 +61,7 @@ together.
 
 ## Building
 
-You need a Linux x86-64 machine with about 150 GB of free disk, 16 GB of RAM
+You need a Linux x86-64 machine with about 100 GB of free disk, 16 GB of RAM
 (32 GB recommended) and
 [depot_tools](https://commondatastorage.googleapis.com/chrome-infra-docs/flat/depot_tools/docs/html/depot_tools_tutorial.html#_setting_up)
 on your `PATH`. Then:
@@ -72,6 +72,9 @@ scripts/apply_patches.sh       # copy overlay/, apply patches/
 scripts/build.sh               # -> dist/Zinc-<version>-zinc_release_arm64.apk
 adb install -r dist/Zinc-*.apk
 ```
+
+No suitable machine? The *Build APK* workflow builds the APK on GitHub's
+free runners in about a day (Actions tab > *Build APK* > *Run workflow*).
 
 Full instructions, build variants, signing and how to change Zinc are in
 [docs/BUILDING.md](docs/BUILDING.md).

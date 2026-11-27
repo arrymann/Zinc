@@ -1,0 +1,111 @@
+# Copyright 2026 The Zinc Authors
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+#
+# One stage of the APK build (called by build-apk.yml). GitHub's free runners
+# stop jobs after 6 hours, which is not enough to build Chromium on 4 cores,
+# so each stage builds for about 5 hours and hands its output to the next.
+
+name: Build APK stage
+
+on:
+  workflow_call:
+    inputs:
+      stage:
+        type: number
+        required: true
+      previous-stage:
+        type: number
+        required: false
+        default: 0
+    outputs:
+      done:
+        description: "'true' when the APK is built, 'false' when another stage is needed"
+        value: ${{ jobs.build.outputs.done }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Stage ${{ inputs.stage }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    outputs:
+      done: ${{ steps.build.outputs.done }}
+    env:
+      ZINC_CHROMIUM_DIR: /build/chromium
+      ARGS_FILE: args/zinc_ci_arm64.gn
+    steps:
+      - name: Start the clock
+        # Leave ~45 minutes of the job for saving and uploading the output.
+        run: echo "ZINC_DEADLINE=$(( $(date +%s) + 310 * 60 ))" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+
+      - name: Make room on the runner
+        run: sudo scripts/ci/prepare_disk.sh /build "$(id -un)"
+
+      - name: Install depot_tools
+        run: |
+          git clone --quiet --depth 1 \
+            https://chromium.googlesource.com/chromium/tools/depot_tools.git /build/depot_tools
+          echo /build/depot_tools >> "$GITHUB_PATH"
+
+      - name: Fetch Chromium
+        run: scripts/fetch_chromium.sh
+
+      - name: Apply Zinc
+        run: scripts/apply_patches.sh
+
+      - name: Normalize source timestamps
+        run: scripts/ci/normalize_mtimes.sh "${ZINC_CHROMIUM_DIR}/src"
+
+      - name: Download the previous stage's output
+        if: inputs.stage > 1
+        uses: actions/download-artifact@v4
+        with:
+          name: zinc-build-stage-${{ inputs.previous-stage }}
+          path: /build/state
+
+      - name: Restore the previous stage's output
+        if: inputs.stage > 1
+        run: |
+          scripts/ci/restore_out.sh /build/state "${ZINC_CHROMIUM_DIR}/src"
+          rm -rf /build/state
+
+      - name: Build
+        id: build
+        run: |
+          scripts/ci/build_stage.sh "${{ inputs.stage }}" \
+            "${GITHUB_WORKSPACE}/${ARGS_FILE}" "${ZINC_DEADLINE}"
+
+      - name: Save the output for the next stage
+        if: steps.build.outputs.done == 'false'
+        run: scripts/ci/save_out.sh "${ZINC_CHROMIUM_DIR}/src" /build/state
+
+      - name: Upload the output for the next stage
+        if: steps.build.outputs.done == 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: zinc-build-stage-${{ inputs.stage }}
+          path: /build/state/
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error
+
+      - name: Collect the APK
+        if: steps.build.outputs.done == 'true'
+        run: |
+          mkdir -p dist
+          cp "${ZINC_CHROMIUM_DIR}/src/out/zinc_ci_arm64/apks/ChromePublic.apk" \
+            "dist/Zinc-$(tr -d '[:space:]' < CHROMIUM_VERSION)-arm64.apk"
+
+      - name: Upload the APK
+        if: steps.build.outputs.done == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: zinc-apk
+          path: dist/*.apk
+          retention-days: 30
+          if-no-files-found: error

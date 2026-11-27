@@ -39,7 +39,9 @@ git config user.email >/dev/null || git config user.email "zinc@localhost"
 log "Copying overlay files"
 copy_overlay "${ZINC_SRC_DIR}"
 git add -A -- $(cd "${ZINC_ROOT}/overlay" && find . -type f | sed 's#^\./##')
-git commit -q --no-verify -m "${ZINC_OVERLAY_COMMIT_SUBJECT}"
+# A fixed date keeps commit ids identical on every run (and every CI stage).
+GIT_AUTHOR_DATE="2000-01-01T00:00:00Z" GIT_COMMITTER_DATE="2000-01-01T00:00:00Z" \
+  git commit -q --no-verify -m "${ZINC_OVERLAY_COMMIT_SUBJECT}"
 
 log "Applying $(zinc_patches | wc -l | tr -d ' ') patches"
 mapfile -t patches < <(zinc_patches)

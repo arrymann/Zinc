@@ -1,0 +1,85 @@
+# Copyright 2026 The Zinc Authors
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+#
+# Builds the Zinc APK (arm64) on GitHub's free runners and uploads it as the
+# "zinc-apk" artifact. Run it from the Actions tab ("Run workflow").
+#
+# Chromium takes far longer than one 6-hour job on a 4-core runner, so the
+# build is split into stages (build-stage.yml). Each stage continues from the
+# previous one's output; stages after the one that finishes are skipped. A
+# complete build takes about a day.
+
+name: Build APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  stage-1:
+    uses: ./.github/workflows/build-stage.yml
+    with:
+      stage: 1
+
+  stage-2:
+    needs: stage-1
+    if: needs.stage-1.outputs.done == 'false'
+    uses: ./.github/workflows/build-stage.yml
+    with:
+      stage: 2
+      previous-stage: 1
+
+  stage-3:
+    needs: stage-2
+    if: needs.stage-2.outputs.done == 'false'
+    uses: ./.github/workflows/build-stage.yml
+    with:
+      stage: 3
+      previous-stage: 2
+
+  stage-4:
+    needs: stage-3
+    if: needs.stage-3.outputs.done == 'false'
+    uses: ./.github/workflows/build-stage.yml
+    with:
+      stage: 4
+      previous-stage: 3
+
+  stage-5:
+    needs: stage-4
+    if: needs.stage-4.outputs.done == 'false'
+    uses: ./.github/workflows/build-stage.yml
+    with:
+      stage: 5
+      previous-stage: 4
+
+  stage-6:
+    needs: stage-5
+    if: needs.stage-5.outputs.done == 'false'
+    uses: ./.github/workflows/build-stage.yml
+    with:
+      stage: 6
+      previous-stage: 5
+
+  stage-7:
+    needs: stage-6
+    if: needs.stage-6.outputs.done == 'false'
+    uses: ./.github/workflows/build-stage.yml
+    with:
+      stage: 7
+      previous-stage: 6
+
+  stage-8:
+    needs: stage-7
+    if: needs.stage-7.outputs.done == 'false'
+    uses: ./.github/workflows/build-stage.yml
+    with:
+      stage: 8
+      previous-stage: 7
