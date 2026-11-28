@@ -35,6 +35,16 @@ agent, so patch `0003` makes `DesktopSiteUtils.shouldOverrideDesktopSite()`
 request the desktop site for `chromewebstore.google.com` (and the legacy
 `chrome.google.com/webstore`).
 
+Installs are confirmed in upstream's extension install dialog, which ignores
+every tap while a window of another app covers part of the screen (a
+tapjacking protection). An overlay that is always on screen, such as a chat
+head, a screen filter or a ring drawn around the camera, would make extensions
+impossible to install, so patch `0007` hides other apps' overlay windows while
+the dialog is open (`Window.setHideOverlayWindows()`, Android 12 and later;
+the manifest gains the normal `HIDE_OVERLAY_WINDOWS` permission) and shows a
+message when a tap is still ignored, for example because of a
+picture-in-picture window.
+
 ## The toolbar
 
 ![Toolbar layout](images/toolbar-layout.svg)
@@ -140,6 +150,24 @@ the request-access button, then as many pinned actions as fit. The rest stay
 reachable from the puzzle menu. Whether the puzzle button is always visible is
 the upstream `extensions.pin_extensions_menu_button` pref (default on), which
 Settings > Toolbar exposes as *Show Extensions button*.
+
+## Google accounts
+
+Signing in to the browser needs the Google accounts on the device, which
+Chrome reads through an `AccountManagerDelegate` that only Google Chrome
+provides. Chromium falls back to `NullAccountManagerDelegate`: the device
+seems to have no accounts, and "Add account to device" crashed. Patch `0008`:
+
+- makes `NullAccountManagerDelegate.createAddAccountIntent()` report that no
+  intent is available instead of throwing (callers then open the system
+  account settings);
+- adds `AccountManagerFacadeProvider.isAccountManagementSupported()`, false
+  without a real delegate, and uses it to report sign-in as unsupported. This
+  hides the sign-in promos, Settings > Sign in, the first-run sign-in and the
+  toolbar's sign-in button;
+- turns off Mirror account consistency on Android. With Mirror, Google sites
+  hand sign-in over to the browser's account UI; without it they use their
+  regular web sign-in, as ChromeOS does when it has no account manager.
 
 ## Tests
 

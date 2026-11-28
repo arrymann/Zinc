@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Zinc Authors <zinc@users.noreply.github.com>
 Date: Tue, 27 Oct 2026 11:45:35 +0000
-Subject: [PATCH 6/6] Zinc: Add Settings > Toolbar
+Subject: [PATCH 6/8] Zinc: Add Settings > Toolbar
 
 Entry point for ZincToolbarSettingsFragment, which configures the number
 of toolbar buttons, the function of each button, which side of the

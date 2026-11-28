@@ -1,0 +1,173 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Zinc Authors <zinc@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 15:32:44 +0000
+Subject: [PATCH 8/8] Zinc: Turn off browser sign-in, which needs Google's
+ account manager
+
+Chrome reads and adds the Google accounts on the device through an
+AccountManagerDelegate that only Google Chrome provides. Chromium falls
+back to NullAccountManagerDelegate, so the device seems to have no
+accounts, and its createAddAccountIntent() threw: tapping "Add account
+to device" (from the toolbar's sign-in button, the first-run page or a
+sign-in promo) crashed the browser.
+
+- NullAccountManagerDelegate#createAddAccountIntent() reports that no
+  intent is available instead of throwing; callers then open the system
+  account settings.
+- AccountManagerFacadeProvider#isAccountManagementSupported() tells
+  whether a real delegate exists. Without one, SigninManager reports
+  sign-in as unsupported (which hides the sign-in promos and the
+  "Sign in" entry in Settings), the first-run page offers no sign-in,
+  and the toolbar gets no sign-in button.
+- Mirror account consistency is off on Android. With it, Google sites
+  hand sign-in over to the browser's native account UI, which cannot
+  work here; like ChromeOS without an account manager, Zinc lets Google
+  sites use their regular web sign-in instead.
+
+diff --git a/chrome/browser/signin/account_consistency_mode_manager.cc b/chrome/browser/signin/account_consistency_mode_manager.cc
+index 7d4c893c..a356ee65 100644
+--- a/chrome/browser/signin/account_consistency_mode_manager.cc
++++ b/chrome/browser/signin/account_consistency_mode_manager.cc
+@@ -92,7 +92,14 @@ signin::AccountConsistencyMethod ComputeAccountConsistencyMethod(
+   }
+ #endif
+ 
+-#if BUILDFLAG(ENABLE_MIRROR)
++#if BUILDFLAG(IS_ANDROID)
++  // Zinc: With Mirror, Google sites hand sign-in over to the browser's native
++  // account UI, which needs the accounts on the device. Zinc cannot see them
++  // (see AccountManagerFacadeProvider#isAccountManagementSupported), so, like
++  // ChromeOS without an account manager above, turn account consistency off and
++  // let Google sites use their regular web sign-in.
++  return AccountConsistencyMethod::kDisabled;
++#elif BUILDFLAG(ENABLE_MIRROR)
+   return AccountConsistencyMethod::kMirror;
+ #elif BUILDFLAG(ENABLE_DICE_SUPPORT)
+   if (!profile->GetPrefs()->GetBoolean(prefs::kSigninAllowed)) {
+diff --git a/chrome/browser/signin/services/android/java/src/org/chromium/chrome/browser/signin/services/SigninManagerImpl.java b/chrome/browser/signin/services/android/java/src/org/chromium/chrome/browser/signin/services/SigninManagerImpl.java
+index 452f0286..1462f0f9 100644
+--- a/chrome/browser/signin/services/android/java/src/org/chromium/chrome/browser/signin/services/SigninManagerImpl.java
++++ b/chrome/browser/signin/services/android/java/src/org/chromium/chrome/browser/signin/services/SigninManagerImpl.java
+@@ -246,6 +246,10 @@ class SigninManagerImpl implements SigninManager, AccountsChangeObserver {
+ 
+     @Override
+     public boolean isSigninSupported(boolean requireUpdatedPlayServices) {
++        // Zinc: Signing in uses the Google accounts on the device, which this build cannot see.
++        if (!AccountManagerFacadeProvider.isAccountManagementSupported()) {
++            return false;
++        }
+         if (requireUpdatedPlayServices) {
+             return ExternalAuthUtils.getInstance().canUseGooglePlayServices();
+         }
+diff --git a/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninMediator.java b/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninMediator.java
+index a4df538c..4dd9c946 100644
+--- a/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninMediator.java
++++ b/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninMediator.java
+@@ -179,7 +179,9 @@ public class FullscreenSigninMediator
+                         this::onSelectedAccountClicked,
+                         this::onContinueAsClicked,
+                         this::onDismissClicked,
+-                        ExternalAuthUtils.getInstance().canUseGooglePlayServices()
++                        // Zinc: also require account management, as isSigninSupported() does.
++                        AccountManagerFacadeProvider.isAccountManagementSupported()
++                                && ExternalAuthUtils.getInstance().canUseGooglePlayServices()
+                                 && !mConfig.shouldDisableSignin,
+                         mConfig.logoId,
+                         mContext.getString(R.string.fre_welcome),
+@@ -410,7 +412,9 @@ public class FullscreenSigninMediator
+     }
+ 
+     private boolean isSigninSupported(Profile profile) {
+-        return ExternalAuthUtils.getInstance().canUseGooglePlayServices()
++        // Zinc: Signing in uses the Google accounts on the device, which this build cannot see.
++        return AccountManagerFacadeProvider.isAccountManagementSupported()
++                && ExternalAuthUtils.getInstance().canUseGooglePlayServices()
+                 && UserPrefs.get(profile).getBoolean(Pref.SIGNIN_ALLOWED)
+                 && !mConfig.shouldDisableSignin;
+     }
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarCoordinator.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarCoordinator.java
+index 09e41b2a..971434af 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarCoordinator.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/TopToolbarCoordinator.java
+@@ -88,6 +88,7 @@ import org.chromium.components.browser_ui.desktop_windowing.DesktopWindowStateMa
+ import org.chromium.components.browser_ui.device_lock.DeviceLockActivityLauncher;
+ import org.chromium.components.browser_ui.widget.ClipDrawableProgressBar.DrawingInfo;
+ import org.chromium.components.feature_engagement.Tracker;
++import org.chromium.components.signin.AccountManagerFacadeProvider;
+ import org.chromium.components.signin.SigninFeatureMap;
+ import org.chromium.ui.base.ActivityResultTracker;
+ import org.chromium.ui.base.DeviceFormFactor;
+@@ -284,7 +285,9 @@ public class TopToolbarCoordinator implements Toolbar, TopControlLayer {
+                         mToolbarLayout,
+                         () -> toolbarDataProvider.getTab());
+ 
+-        if (SigninFeatureMap.sSigninLevelUpButton.isEnabled()) {
++        // Zinc: The sign-in button only leads to sign-in flows, which need account management.
++        if (SigninFeatureMap.sSigninLevelUpButton.isEnabled()
++                && AccountManagerFacadeProvider.isAccountManagementSupported()) {
+             ViewStub signinButtonStub = mToolbarLayout.findViewById(R.id.signin_button_stub);
+             if (signinButtonStub != null) {
+                 mSigninButtonCoordinator =
+diff --git a/components/signin/public/android/java/src/org/chromium/components/signin/AccountManagerFacadeProvider.java b/components/signin/public/android/java/src/org/chromium/components/signin/AccountManagerFacadeProvider.java
+index 779a09fe..09e64bd0 100644
+--- a/components/signin/public/android/java/src/org/chromium/components/signin/AccountManagerFacadeProvider.java
++++ b/components/signin/public/android/java/src/org/chromium/components/signin/AccountManagerFacadeProvider.java
+@@ -22,10 +22,13 @@ public class AccountManagerFacadeProvider {
+     // Holder needed to avoid init on instrumentation thread in tests.
+     private static class Holder {
+         private static final AccountManagerFacade INSTANCE;
++        // Zinc: Whether a real AccountManagerDelegate was found.
++        private static final boolean HAS_ACCOUNT_MANAGER_DELEGATE;
+ 
+         static {
+             AccountManagerDelegate delegate =
+                     ServiceLoaderUtil.maybeCreate(AccountManagerDelegate.class);
++            HAS_ACCOUNT_MANAGER_DELEGATE = delegate != null;
+             if (delegate == null) {
+                 delegate = new NullAccountManagerDelegate();
+             }
+@@ -58,4 +61,18 @@ public class AccountManagerFacadeProvider {
+         }
+         return Holder.INSTANCE;
+     }
++
++    /**
++     * Zinc: Returns whether this build can see and add the accounts on the device. Only builds
++     * that provide an {@link AccountManagerDelegate} can (upstream Chromium has none, Google
++     * Chrome adds one); without it the device seems to have no accounts and the add-account flow
++     * is unavailable, so signing in to the browser is impossible.
++     */
++    @AnyThread
++    public static boolean isAccountManagementSupported() {
++        if (sInstanceForTesting != null) {
++            return true;
++        }
++        return Holder.HAS_ACCOUNT_MANAGER_DELEGATE;
++    }
+ }
+diff --git a/components/signin/public/android/java/src/org/chromium/components/signin/NullAccountManagerDelegate.java b/components/signin/public/android/java/src/org/chromium/components/signin/NullAccountManagerDelegate.java
+index fcf64ef9..ceaf20d1 100644
+--- a/components/signin/public/android/java/src/org/chromium/components/signin/NullAccountManagerDelegate.java
++++ b/components/signin/public/android/java/src/org/chromium/components/signin/NullAccountManagerDelegate.java
+@@ -10,6 +10,8 @@ import android.content.Intent;
+ import android.os.Bundle;
+ 
+ import org.chromium.base.Callback;
++import org.chromium.base.task.PostTask;
++import org.chromium.base.task.TaskTraits;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.NullUnmarked;
+ import org.chromium.build.annotations.Nullable;
+@@ -50,8 +52,10 @@ public class NullAccountManagerDelegate implements AccountManagerDelegate {
+     @Override
+     public void createAddAccountIntent(
+             @Nullable String prefilledEmail, Callback<@Nullable Intent> callback) {
+-        throw new UnsupportedOperationException(
+-                "NullAccountManagerDelegate does not implement createAddAccountIntent");
++        // Zinc: Report that no intent is available rather than crashing. Callers handle a null
++        // intent (they open the system account settings instead), and real delegates also reply
++        // asynchronously.
++        PostTask.postTask(TaskTraits.UI_DEFAULT, () -> callback.onResult(null));
+     }
+ 
+     @Override

@@ -1,0 +1,199 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Zinc Authors <zinc@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 15:32:43 +0000
+Subject: [PATCH 7/8] Zinc: Make the extension install dialog work with
+ overlays on screen
+
+The extension install dialog filters touches for security: it ignores
+every tap while a window of another app covers any part of the browser
+window (FLAG_WINDOW_IS_PARTIALLY_OBSCURED), and it did so silently. On a
+phone with an always-on overlay (a chat head, a screen filter, a ring
+drawn around the camera, ...) the "Add extension" button never
+responded.
+
+Keep the protection, but while the dialog is up hide other apps'
+overlay windows (Window#setHideOverlayWindows on Android 12 and later,
+which needs the normal HIDE_OVERLAY_WINDOWS permission). When a tap is
+still filtered (older Android, a picture-in-picture window, ...), tell
+the user why instead of ignoring it.
+
+diff --git a/chrome/android/java/AndroidManifest.xml b/chrome/android/java/AndroidManifest.xml
+index 86d91378..8fbd3163 100644
+--- a/chrome/android/java/AndroidManifest.xml
++++ b/chrome/android/java/AndroidManifest.xml
+@@ -85,6 +85,9 @@ by a child template that "extends" this file.
+     <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+ 
+     <uses-permission android:name="android.permission.GET_ACCOUNTS"/>
++    <!-- Zinc: Lets the extension install dialog hide other apps' overlay windows, which would
++         otherwise make it ignore taps. -->
++    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS"/>
+     <uses-permission android:name="android.permission.INTERNET"/>
+     <uses-permission android:name="android.permission.MANAGE_ACCOUNTS"/>
+     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+diff --git a/chrome/browser/ui/android/extensions/java/src/org/chromium/chrome/browser/ui/extensions/ExtensionInstallDialogBridge.java b/chrome/browser/ui/android/extensions/java/src/org/chromium/chrome/browser/ui/extensions/ExtensionInstallDialogBridge.java
+index d034064e..19a81134 100644
+--- a/chrome/browser/ui/android/extensions/java/src/org/chromium/chrome/browser/ui/extensions/ExtensionInstallDialogBridge.java
++++ b/chrome/browser/ui/android/extensions/java/src/org/chromium/chrome/browser/ui/extensions/ExtensionInstallDialogBridge.java
+@@ -6,13 +6,18 @@ package org.chromium.chrome.browser.ui.extensions;
+ 
+ import static org.chromium.build.NullUtil.assumeNonNull;
+ 
++import android.Manifest;
++import android.app.Activity;
+ import android.content.Context;
++import android.content.pm.PackageManager;
+ import android.graphics.Bitmap;
+ import android.graphics.drawable.BitmapDrawable;
+ import android.graphics.drawable.Drawable;
++import android.os.Build;
+ import android.text.Editable;
+ import android.view.LayoutInflater;
+ import android.view.View;
++import android.view.Window;
+ import android.widget.LinearLayout;
+ import android.widget.RadioButton;
+ import android.widget.RatingBar;
+@@ -31,6 +36,7 @@ import org.jni_zero.JniTypeToken;
+ import org.jni_zero.JniUniquePtr;
+ import org.jni_zero.NativeMethods;
+ 
++import org.chromium.base.ContextUtils;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.ui.UiUtils;
+@@ -41,6 +47,10 @@ import org.chromium.ui.modaldialog.ModalDialogProperties;
+ import org.chromium.ui.modelutil.PropertyModel;
+ import org.chromium.ui.text.EmptyTextWatcher;
+ import org.chromium.ui.widget.TextViewWithLeading;
++import org.chromium.ui.widget.Toast;
++
++import java.util.Map;
++import java.util.WeakHashMap;
+ 
+ /** A JNI bridge to interact with the extension install dialog. */
+ @JNINamespace("extensions")
+@@ -58,6 +68,12 @@ public class ExtensionInstallDialogBridge implements ModalDialogProperties.Contr
+     private @Nullable TextInputEditText mJustificationInputText;
+     private @Nullable RadioButton mOnClickRadioButton;
+ 
++    // Zinc: The windows on which install dialogs currently hide other apps' overlays, with the
++    // number of dialogs that do so, and the window this dialog hides them on.
++    private static final Map<Window, Integer> sOverlayHidingDialogCounts = new WeakHashMap<>();
++    private @Nullable Window mOverlayHidingWindow;
++    private @Nullable Toast mObscuredToast;
++
+     @VisibleForTesting
+     public ExtensionInstallDialogBridge(
+             JniUniquePtr<NativeExtensionInstallDialogViewAndroid> nativeExtensionInstallDialogView,
+@@ -70,6 +86,9 @@ public class ExtensionInstallDialogBridge implements ModalDialogProperties.Contr
+                 new PropertyModel.Builder(ModalDialogProperties.ALL_KEYS)
+                         .with(ModalDialogProperties.CONTROLLER, this)
+                         .with(ModalDialogProperties.FILTER_TOUCH_FOR_SECURITY, true)
++                        .with(
++                                ModalDialogProperties.TOUCH_FILTERED_CALLBACK,
++                                this::showObscuredMessage)
+                         .with(
+                                 ModalDialogProperties.BUTTON_TAP_PROTECTION_PERIOD_MS,
+                                 UiUtils.PROMPT_INPUT_PROTECTION_SHORT_DELAY_MS);
+@@ -323,6 +342,7 @@ public class ExtensionInstallDialogBridge implements ModalDialogProperties.Contr
+     @CalledByNative
+     public void showDialog() {
+         mDialogModel = mPropertyModelBuilder.build();
++        startHidingOverlayWindows();
+         mModalDialogManager.showDialog(mDialogModel, ModalDialogManager.ModalDialogType.TAB);
+     }
+ 
+@@ -338,6 +358,11 @@ public class ExtensionInstallDialogBridge implements ModalDialogProperties.Contr
+ 
+     @Override
+     public void onDismiss(PropertyModel model, int dismissalCause) {
++        stopHidingOverlayWindows();
++        if (mObscuredToast != null) {
++            mObscuredToast.cancel();
++            mObscuredToast = null;
++        }
+         if (mNative == null) return;
+         switch (dismissalCause) {
+             case DialogDismissalCause.POSITIVE_BUTTON_CLICKED:
+@@ -364,6 +389,66 @@ public class ExtensionInstallDialogBridge implements ModalDialogProperties.Contr
+         mNative = null;
+     }
+ 
++    /**
++     * Zinc: Hides other apps' overlay windows (chat heads, screen filters, rings drawn around the
++     * camera and the like) while the dialog is up. The dialog ignores every tap while a window of
++     * another app covers any part of Zinc's window (FILTER_TOUCH_FOR_SECURITY), so an overlay that
++     * is always on screen would make extensions impossible to install. Hiding overlays needs
++     * Android 12 and the HIDE_OVERLAY_WINDOWS permission; elsewhere showObscuredMessage() at least
++     * tells the user why taps are ignored.
++     */
++    private void startHidingOverlayWindows() {
++        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return;
++        if (mOverlayHidingWindow != null) return;
++        if (mContext.checkSelfPermission(Manifest.permission.HIDE_OVERLAY_WINDOWS)
++                != PackageManager.PERMISSION_GRANTED) {
++            return;
++        }
++        Activity activity = ContextUtils.activityFromContext(mContext);
++        if (activity == null) return;
++        Window window = activity.getWindow();
++        if (window == null) return;
++
++        Integer count = sOverlayHidingDialogCounts.get(window);
++        if (count == null) {
++            window.setHideOverlayWindows(true);
++            count = 0;
++        }
++        sOverlayHidingDialogCounts.put(window, count + 1);
++        mOverlayHidingWindow = window;
++    }
++
++    /** Zinc: Undoes {@link #startHidingOverlayWindows()} once no install dialog needs it. */
++    private void stopHidingOverlayWindows() {
++        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return;
++        Window window = mOverlayHidingWindow;
++        if (window == null) return;
++        mOverlayHidingWindow = null;
++
++        Integer count = sOverlayHidingDialogCounts.get(window);
++        if (count == null || count <= 1) {
++            sOverlayHidingDialogCounts.remove(window);
++            window.setHideOverlayWindows(false);
++        } else {
++            sOverlayHidingDialogCounts.put(window, count - 1);
++        }
++    }
++
++    /**
++     * Zinc: Explains why a tap was ignored. Called when the dialog drops a tap because a window of
++     * another app (an overlay that could not be hidden, a picture-in-picture window, ...) covers
++     * part of the screen.
++     */
++    private void showObscuredMessage() {
++        if (mObscuredToast != null) mObscuredToast.cancel();
++        mObscuredToast =
++                Toast.makeText(
++                        mContext,
++                        R.string.zinc_extension_install_dialog_obscured,
++                        Toast.LENGTH_LONG);
++        mObscuredToast.show();
++    }
++
+     /** Enables or disables the positive button in the dialog. */
+     private void setPositiveButtonDisabled(boolean disabled) {
+         // This method can only run AFTER the dialog model has been built.
+diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+index 941e5013..c3a74875 100644
+--- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
++++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+@@ -802,6 +802,9 @@ For more settings that use data to improve your Chrome experience, go to <ph nam
+       <message name="IDS_ZINC_SETTINGS_PREVIEW_DESCRIPTION" desc="Zinc: Accessibility description of the toolbar preview." translateable="false">
+         Toolbar preview: <ph name="START_COUNT">%1$d<ex>1</ex></ph> buttons before the address bar, <ph name="END_COUNT">%2$d<ex>2</ex></ph> after it
+       </message>
++      <message name="IDS_ZINC_EXTENSION_INSTALL_DIALOG_OBSCURED" desc="Zinc: Message shown when the user taps the extension install dialog while a window of another app covers part of the screen, which makes the dialog ignore taps." translateable="false">
++        Another app is showing on top of Zinc, so this dialog ignores taps. Close floating windows, chat bubbles or screen filters and try again.
++      </message>
+ 
+       <!-- Address bar settings -->
+       <message name="IDS_ADDRESS_BAR_SETTINGS" desc="Title for Address Bar settings. [CHAR_LIMIT=32]">

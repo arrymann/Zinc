@@ -55,6 +55,13 @@ The patches:
    gets the Zinc buttons and hosts the extensions toolbar (upstream only shows
    it on the tablet toolbar).
 6. **Settings > Toolbar**, where all of the above is configured.
+7. **Extension install dialog with overlays on screen**: the dialog ignores
+   taps while another app draws over the screen (a protection against
+   tapjacking), so Zinc hides other apps' overlays while it is open and says
+   why when a tap is still ignored.
+8. **No browser sign-in**: signing in to the browser needs Google's account
+   manager, which only Google Chrome has. Zinc turns browser sign-in off
+   instead of crashing, and Google websites use their regular web sign-in.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the pieces fit
 together.
@@ -98,7 +105,9 @@ Home opens the homepage in a new tab, and the tab switcher shows its tab menu.
 
 **Install extensions**: open the [Chrome Web Store](https://chromewebstore.google.com)
 (also in ⋮ > Extensions) and tap *Add to Chrome*. Manage them at
-`chrome://extensions`.
+`chrome://extensions`. If Zinc says that another app is showing on top of it,
+close that app's floating window (a chat bubble, a screen filter, a
+picture-in-picture video) and tap again.
 
 **Pin and unpin extensions**: tap the puzzle button next to the ⋮ menu and tap
 the pin next to an extension. To unpin, long-press the extension's icon on the
@@ -116,13 +125,15 @@ What has been verified:
 - The toolbar model (button layout rules, persistence format, width planning)
   is covered by unit tests that run without Chromium (`gradle -p standalone test`).
 - All new and patched Java files parse with `javac`.
+- The *Build APK* workflow builds the arm64 APK.
 
-What has **not** been verified yet: a full Chromium build and on-device
-testing. Building Chromium needs a dedicated machine (see above), so expect
-the first build to surface compile or lint issues in the Chromium-facing
-code; please report them. Known gaps:
+Testing on devices has only just started, so please report problems. Known
+gaps:
 
 - Zinc's own strings are English only.
+- You cannot sign in to the browser itself (sync, the account button), because
+  that needs Google's account manager, which only Google Chrome has. Signing
+  in to Google websites in the page works as usual.
 - Tablets keep Chromium's tablet toolbar, which already shows extensions; the
   customizable buttons are for the phone toolbar.
 - Extension support is upstream Chromium's desktop-Android implementation and

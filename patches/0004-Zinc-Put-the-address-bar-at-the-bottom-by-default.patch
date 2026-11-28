@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Zinc Authors <zinc@users.noreply.github.com>
 Date: Tue, 27 Oct 2026 11:45:31 +0000
-Subject: [PATCH 4/6] Zinc: Put the address bar at the bottom by default
+Subject: [PATCH 4/8] Zinc: Put the address bar at the bottom by default
 
 Default both the Java toolbar position (AddressBarPreference) and the
 native local-state pref (omnibox.is_in_bottom_position) to bottom.
