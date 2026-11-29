@@ -63,6 +63,7 @@ The APK is copied to `dist/`. Install it with `adb install -r dist/<apk>`.
 | `args/zinc_release_arm64.gn` | Phones. Official, optimized build. Package `app.zinc.browser`. |
 | `args/zinc_release_x64.gn` | Android emulator, ChromeOS, x86-64 devices. |
 | `args/zinc_ci_arm64.gn` | What the *Build APK* GitHub workflow builds: arm64 without link-time optimization. |
+| `args/zinc_ci_x64.gn` | The same for x86-64 (*Build APK* with *cpu* `x64`), for the emulator and the *Device test* workflow. |
 | `args/zinc_debug_arm64.gn` | Development: component build, DCHECKs, lint and warnings-as-errors on. Package `app.zinc.browser.dev`, so it installs next to a release build. |
 
 Any other target works too, e.g. `scripts/build.sh args/zinc_debug_arm64.gn
@@ -139,4 +140,13 @@ in up to 8 chained stages (`build-stage.yml`). Each stage:
 4. packs its output for the next stage (`save_out.sh`), or uploads the APK.
 
 The first stage compiles the Java code before anything else, so errors in
-Zinc's Java show up in the first hours.
+Zinc's Java show up in the first hours. Besides the APK, a finished build
+uploads `zinc-r8-mapping`, the R8 mapping that turns its obfuscated Java crash
+stack traces back into readable names.
+
+Choosing *cpu* `x64` builds an x86-64 APK instead (artifact `zinc-apk-x64`).
+The *Device test* workflow installs such an APK on an Android emulator,
+walks through the first-run screens and the extensions menu
+(`scripts/ci/device_smoke_test.sh`), and uploads screenshots, UI dumps and
+logcat. It needs the x64 build: Chromium's arm64 libraries crash at start-up
+under the emulator's ARM translation.

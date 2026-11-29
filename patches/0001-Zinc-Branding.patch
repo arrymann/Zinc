@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Zinc Authors <zinc@users.noreply.github.com>
 Date: Tue, 27 Oct 2026 11:45:25 +0000
-Subject: [PATCH 01/10] Zinc: Branding
+Subject: [PATCH 01/11] Zinc: Branding
 
 Name the app Zinc and use the Zinc launcher icon (overlay drawables
 zinc_launcher_{background,foreground,monochrome}) instead of the Chromium

@@ -14,12 +14,20 @@ name: Build APK
 
 on:
   workflow_dispatch:
+    inputs:
+      cpu:
+        description: "CPU to build for: arm64 (phones) or x64 (the emulator, for the Device test workflow)"
+        type: choice
+        options:
+          - arm64
+          - x64
+        default: arm64
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-apk-${{ github.ref }}
+  group: build-apk-${{ github.ref }}-${{ inputs.cpu }}
   cancel-in-progress: false
 
 jobs:
@@ -27,6 +35,7 @@ jobs:
     uses: ./.github/workflows/build-stage.yml
     with:
       stage: 1
+      cpu: ${{ inputs.cpu }}
 
   stage-2:
     needs: stage-1
@@ -35,6 +44,7 @@ jobs:
     with:
       stage: 2
       previous-stage: 1
+      cpu: ${{ inputs.cpu }}
 
   stage-3:
     needs: stage-2
@@ -43,6 +53,7 @@ jobs:
     with:
       stage: 3
       previous-stage: 2
+      cpu: ${{ inputs.cpu }}
 
   stage-4:
     needs: stage-3
@@ -51,6 +62,7 @@ jobs:
     with:
       stage: 4
       previous-stage: 3
+      cpu: ${{ inputs.cpu }}
 
   stage-5:
     needs: stage-4
@@ -59,6 +71,7 @@ jobs:
     with:
       stage: 5
       previous-stage: 4
+      cpu: ${{ inputs.cpu }}
 
   stage-6:
     needs: stage-5
@@ -67,6 +80,7 @@ jobs:
     with:
       stage: 6
       previous-stage: 5
+      cpu: ${{ inputs.cpu }}
 
   stage-7:
     needs: stage-6
@@ -75,6 +89,7 @@ jobs:
     with:
       stage: 7
       previous-stage: 6
+      cpu: ${{ inputs.cpu }}
 
   stage-8:
     needs: stage-7
@@ -83,3 +98,4 @@ jobs:
     with:
       stage: 8
       previous-stage: 7
+      cpu: ${{ inputs.cpu }}

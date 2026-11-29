@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Zinc Authors <zinc@users.noreply.github.com>
 Date: Sat, 28 Nov 2026 15:32:44 +0000
-Subject: [PATCH 08/10] Zinc: Turn off browser sign-in, which needs Google's
+Subject: [PATCH 08/11] Zinc: Turn off browser sign-in, which needs Google's
  account manager
 
 Chrome reads and adds the Google accounts on the device through an

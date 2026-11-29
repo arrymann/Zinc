@@ -18,6 +18,11 @@ on:
         type: number
         required: false
         default: 0
+      cpu:
+        description: "arm64 or x64"
+        type: string
+        required: false
+        default: arm64
     outputs:
       done:
         description: "'true' when the APK is built, 'false' when another stage is needed"
@@ -35,7 +40,10 @@ jobs:
       done: ${{ steps.build.outputs.done }}
     env:
       ZINC_CHROMIUM_DIR: /build/chromium
-      ARGS_FILE: args/zinc_ci_arm64.gn
+      ARGS_FILE: args/zinc_ci_${{ inputs.cpu }}.gn
+      OUT_DIR_NAME: zinc_ci_${{ inputs.cpu }}
+      # The arm64 APK keeps the artifact names that existing links use.
+      ARTIFACT_SUFFIX: ${{ inputs.cpu != 'arm64' && format('-{0}', inputs.cpu) || '' }}
     steps:
       - name: Start the clock
         # Leave ~45 minutes of the job for saving and uploading the output.
@@ -98,11 +106,11 @@ jobs:
         if: steps.build.outputs.done == 'true'
         run: |
           mkdir -p dist
-          cp "${ZINC_CHROMIUM_DIR}/src/out/zinc_ci_arm64/apks/ChromePublic.apk" \
-            "dist/Zinc-$(tr -d '[:space:]' < CHROMIUM_VERSION)-arm64.apk"
+          cp "${ZINC_CHROMIUM_DIR}/src/out/${OUT_DIR_NAME}/apks/ChromePublic.apk" \
+            "dist/Zinc-$(tr -d '[:space:]' < CHROMIUM_VERSION)-${{ inputs.cpu }}.apk"
           # R8 renames Java classes; its mapping turns crash stack traces back
           # into readable names.
-          mapping="${ZINC_CHROMIUM_DIR}/src/out/zinc_ci_arm64/apks/ChromePublic.apk.mapping"
+          mapping="${ZINC_CHROMIUM_DIR}/src/out/${OUT_DIR_NAME}/apks/ChromePublic.apk.mapping"
           if [[ -f "${mapping}" ]]; then
             mkdir -p r8-mapping
             cp "${mapping}" r8-mapping/
@@ -112,7 +120,7 @@ jobs:
         if: steps.build.outputs.done == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: zinc-apk
+          name: zinc-apk${{ env.ARTIFACT_SUFFIX }}
           path: dist/*.apk
           retention-days: 30
           if-no-files-found: error
@@ -121,7 +129,7 @@ jobs:
         if: steps.build.outputs.done == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: zinc-r8-mapping
+          name: zinc-r8-mapping${{ env.ARTIFACT_SUFFIX }}
           path: r8-mapping/
           retention-days: 30
           if-no-files-found: warn

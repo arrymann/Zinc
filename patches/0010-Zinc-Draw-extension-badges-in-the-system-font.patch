@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Zinc Authors <zinc@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 12:31:56 +0000
-Subject: [PATCH 10/10] Zinc: Draw extension badges in the system font
+Subject: [PATCH 10/11] Zinc: Draw extension badges in the system font
 
 On Android, IconWithBadgeImageSource asked gfx for a font with an empty
 family name. Android's Skia font manager has no family with that name,

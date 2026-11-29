@@ -2,10 +2,11 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 #
-# Runs scripts/ci/device_smoke_test.sh on an Android emulator against the
-# zinc-apk artifact of a Build APK run. The APK is arm64; the x86-64 emulator
-# runs it through Android's ARM translation. Screenshots, UI dumps and logcat
-# are uploaded as the "device-test" artifact.
+# Runs scripts/ci/device_smoke_test.sh on an x86-64 Android emulator against
+# the APK of a Build APK run. Use a run built with cpu: x64 (artifact
+# zinc-apk-x64): Chromium's arm64 libraries crash at start-up under the
+# emulator's ARM translation. Screenshots, UI dumps and logcat are uploaded as
+# the "device-test" artifact.
 
 name: Device test
 
@@ -13,8 +14,12 @@ on:
   workflow_dispatch:
     inputs:
       build-run-id:
-        description: ID of the Build APK run whose zinc-apk artifact to test
+        description: ID of a Build APK run made with cpu x64
         required: true
+      apk-artifact:
+        description: Name of that run's APK artifact
+        required: false
+        default: zinc-apk-x64
 
 permissions:
   contents: read
@@ -30,7 +35,7 @@ jobs:
       - name: Download the APK
         uses: actions/download-artifact@v4
         with:
-          name: zinc-apk
+          name: ${{ inputs.apk-artifact }}
           path: apk
           run-id: ${{ inputs.build-run-id }}
           github-token: ${{ github.token }}

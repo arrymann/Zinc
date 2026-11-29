@@ -67,6 +67,8 @@ The patches:
    Chrome*. The mobile site offers *Add to desktop*, which sends the extension
    to a computer instead.
 10. **Extension badges in the system font** instead of a serif font.
+11. **"Pin to toolbar" in the extensions menu**: only the row changes the
+    setting and the switch just shows it, as in later Chromium.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the pieces fit
 together.

@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Zinc Authors <zinc@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 12:39:27 +0000
+Subject: [PATCH 11/11] Zinc: Let only the row toggle "Pin to toolbar"
+
+In the extensions menu, the "Pin to toolbar" row and the switch inside
+it each had the same click listener, and the switch also flipped itself
+when tapped (or dragged, without calling the listener). Later Chromium
+makes the switch display-only (not clickable or focusable) and leaves
+the row as the only thing that changes the setting; do the same.
+
+diff --git a/chrome/browser/ui/android/extensions/java/res/layout/extensions_menu_footer.xml b/chrome/browser/ui/android/extensions/java/res/layout/extensions_menu_footer.xml
+index 52f22234..c41257ad 100644
+--- a/chrome/browser/ui/android/extensions/java/res/layout/extensions_menu_footer.xml
++++ b/chrome/browser/ui/android/extensions/java/res/layout/extensions_menu_footer.xml
+@@ -27,11 +27,15 @@ found in the LICENSE file.
+             style="@style/ExtensionsMenuControlText"
+             android:text="@string/extensions_pin_to_toolbar_setting" />
+ 
++        <!-- Zinc: as in later Chromium, the switch only shows the state; the
++             row handles taps. -->
+         <com.google.android.material.materialswitch.MaterialSwitch
+             android:id="@+id/extensions_menu_button_pinning_toggle"
+             android:layout_width="wrap_content"
+             android:layout_height="wrap_content"
+-            android:minHeight="0dp" />
++            android:minHeight="0dp"
++            android:focusable="false"
++            android:clickable="false" />
+ 
+     </LinearLayout>
+ 
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionsMenuViewBinder.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionsMenuViewBinder.java
+index db202fba..633a3f5b 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionsMenuViewBinder.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionsMenuViewBinder.java
+@@ -174,13 +174,10 @@ public class ExtensionsMenuViewBinder {
+         } else if (key == ExtensionsMenuProperties.MENU_BUTTON_PINNING_CLICK_LISTENER) {
+             View.OnClickListener listener =
+                     model.get(ExtensionsMenuProperties.MENU_BUTTON_PINNING_CLICK_LISTENER);
+-            // We can set the same click listener because the toggle consumes the event.
+-            // TODO(crbug.com/481457578): Explore the best way to have a toggle inside a clickable
+-            // row.
++            // Zinc: as in later Chromium, only the row handles taps; the switch is not clickable
++            // and just shows the state.
+             view.findViewById(R.id.extensions_menu_pin_menu_icon_button)
+                     .setOnClickListener(listener);
+-            view.findViewById(R.id.extensions_menu_button_pinning_toggle)
+-                    .setOnClickListener(listener);
+         } else if (key == ExtensionsMenuProperties.MENU_BUTTON_PINNED) {
+             MaterialSwitch toggle = view.findViewById(R.id.extensions_menu_button_pinning_toggle);
+             toggle.setChecked(model.get(ExtensionsMenuProperties.MENU_BUTTON_PINNED));

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Zinc Authors <zinc@users.noreply.github.com>
 Date: Sun, 29 Nov 2026 12:31:54 +0000
-Subject: [PATCH 09/10] Zinc: Request the Web Store's desktop site for links
+Subject: [PATCH 09/11] Zinc: Request the Web Store's desktop site for links
  too
 
 The Chrome Web Store offers "Add to Chrome" only on its desktop site. On

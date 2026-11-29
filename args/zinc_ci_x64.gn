@@ -1,0 +1,41 @@
+# Copyright 2026 The Zinc Authors
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+#
+# The x86-64 APK built by the "Build APK" GitHub workflow (cpu: x64), for the
+# Android emulator and the Device test workflow.
+#
+# Same app as args/zinc_release_arm64.gn, but tuned for GitHub's free 4-core
+# runners: no official-build link-time optimization (hours less of linking),
+# and Ninja instead of Siso, because the build is split across several jobs
+# and Ninja's timestamp-based bookkeeping is what lets each job continue from
+# the previous job's output (see scripts/ci/).
+
+target_os = "android"
+target_cpu = "x64"
+
+is_desktop_android = true
+
+chrome_public_manifest_package = "app.zinc.browser"
+# Leave android_channel at "default": "stable" turns on Chrome's release
+# expectation checks, which expect 32-bit Trichrome and WebView targets that
+# a 64-bit-only desktop-Android build does not define.
+is_chrome_branded = false
+use_official_google_api_keys = false
+
+is_official_build = false
+is_debug = false
+is_component_build = false
+dcheck_always_on = false
+symbol_level = 0
+blink_symbol_level = 0
+v8_symbol_level = 0
+
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+disable_fieldtrial_testing_config = true
+
+android_static_analysis = "off"
+treat_warnings_as_errors = false
+
+use_siso = false
