@@ -139,8 +139,9 @@ in up to 8 chained stages (`build-stage.yml`). Each stage:
    carried-over output, Ninja only builds what is left;
 4. packs its output for the next stage (`save_out.sh`), or uploads the APK.
 
-The first stage compiles the Java code before anything else, so errors in
-Zinc's Java show up in the first hours. Besides the APK, a finished build
+The first stage compiles the C++ files that Zinc's patches change, and then
+the Java code, before anything else, so errors in Zinc's own changes show up in
+the first hour or two. Besides the APK, a finished build
 uploads `zinc-r8-mapping`, the R8 mapping that turns its obfuscated Java crash
 stack traces back into readable names.
 

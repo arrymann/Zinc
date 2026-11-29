@@ -19,7 +19,7 @@ desktop-site settings. Make it request the desktop site for the store
 too.
 
 diff --git a/chrome/browser/content_settings/request_desktop_site_web_contents_observer_android.cc b/chrome/browser/content_settings/request_desktop_site_web_contents_observer_android.cc
-index 44347aed..85717bcb 100644
+index 44347aed..8ddfadd9 100644
 --- a/chrome/browser/content_settings/request_desktop_site_web_contents_observer_android.cc
 +++ b/chrome/browser/content_settings/request_desktop_site_web_contents_observer_android.cc
 @@ -26,6 +26,8 @@
@@ -43,9 +43,9 @@ index 44347aed..85717bcb 100644
 +  if (!url.SchemeIs(url::kHttpsScheme)) {
 +    return false;
 +  }
-+  return url.host_piece() == "chromewebstore.google.com" ||
-+         (url.host_piece() == "chrome.google.com" &&
-+          url.path_piece().starts_with("/webstore"));
++  return url.host() == "chromewebstore.google.com" ||
++         (url.host() == "chrome.google.com" &&
++          url.path().starts_with("/webstore"));
 +}
 +
 +}  // namespace

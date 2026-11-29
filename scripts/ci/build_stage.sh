@@ -50,21 +50,38 @@ build_until_deadline() {
   return "${status}"
 }
 
-targets=()
-[[ "${stage}" == 1 ]] && targets+=("chrome/android:chrome_java")
-targets+=("chrome_public_apk")
-
-for target in "${targets[@]}"; do
-  status=0
-  build_until_deadline "${target}" || status=$?
+# Builds TARGETS (one Ninja run). Exits the stage when it runs out of time or
+# the build fails.
+build_step() {
+  local status=0
+  build_until_deadline "$@" || status=$?
   if (( status == 124 )); then
     log "Out of time; the next stage continues the build."
     report false
     exit 0
   elif (( status != 0 )); then
-    die "Building ${target} failed (exit status ${status})."
+    die "Building $* failed (exit status ${status})."
   fi
-done
+}
+
+if [[ "${stage}" == 1 ]]; then
+  # Compile the C++ files that Zinc's patches change, then the Java code,
+  # before everything else, so that mistakes in Zinc's own changes fail the
+  # build within its first hour. "file.cc^" names the object file built from
+  # file.cc; files that this configuration does not compile are skipped.
+  zinc_objects=()
+  while IFS= read -r source; do
+    if ninja -C "${out_dir}" -t query "../../${source}" > /dev/null 2>&1; then
+      zinc_objects+=("../../${source}^")
+    fi
+  done < <(zinc_patches | xargs grep -h '^+++ b/' | sed 's#^+++ b/##' |
+             grep -E '\.(cc|cpp|mm)$' | sort -u)
+  if (( ${#zinc_objects[@]} > 0 )); then
+    build_step "${zinc_objects[@]}"
+  fi
+  build_step chrome/android:chrome_java
+fi
+build_step chrome_public_apk
 
 log "Build finished: ${out_dir}/apks/ChromePublic.apk"
 report true
