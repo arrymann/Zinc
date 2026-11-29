@@ -1,0 +1,64 @@
+# Copyright 2026 The Zinc Authors
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+#
+# Runs scripts/ci/device_smoke_test.sh on an Android emulator against the
+# zinc-apk artifact of a Build APK run. The APK is arm64; the x86-64 emulator
+# runs it through Android's ARM translation. Screenshots, UI dumps and logcat
+# are uploaded as the "device-test" artifact.
+
+name: Device test
+
+on:
+  workflow_dispatch:
+    inputs:
+      build-run-id:
+        description: ID of the Build APK run whose zinc-apk artifact to test
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the APK
+        uses: actions/download-artifact@v4
+        with:
+          name: zinc-apk
+          path: apk
+          run-id: ${{ inputs.build-run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run the smoke test on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          ram-size: 4096M
+          disk-size: 8G
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash scripts/ci/device_smoke_test.sh apk device-test
+
+      - name: Upload screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: device-test
+          path: device-test
+          retention-days: 14
+          if-no-files-found: warn

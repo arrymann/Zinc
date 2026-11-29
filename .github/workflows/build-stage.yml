@@ -100,6 +100,13 @@ jobs:
           mkdir -p dist
           cp "${ZINC_CHROMIUM_DIR}/src/out/zinc_ci_arm64/apks/ChromePublic.apk" \
             "dist/Zinc-$(tr -d '[:space:]' < CHROMIUM_VERSION)-arm64.apk"
+          # R8 renames Java classes; its mapping turns crash stack traces back
+          # into readable names.
+          mapping="${ZINC_CHROMIUM_DIR}/src/out/zinc_ci_arm64/apks/ChromePublic.apk.mapping"
+          if [[ -f "${mapping}" ]]; then
+            mkdir -p r8-mapping
+            cp "${mapping}" r8-mapping/
+          fi
 
       - name: Upload the APK
         if: steps.build.outputs.done == 'true'
@@ -109,3 +116,12 @@ jobs:
           path: dist/*.apk
           retention-days: 30
           if-no-files-found: error
+
+      - name: Upload the R8 mapping
+        if: steps.build.outputs.done == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: zinc-r8-mapping
+          path: r8-mapping/
+          retention-days: 30
+          if-no-files-found: warn
