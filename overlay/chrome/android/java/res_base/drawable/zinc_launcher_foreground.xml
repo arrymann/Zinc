@@ -4,22 +4,30 @@ Copyright 2026 The Zinc Authors
 Use of this source code is governed by a BSD-style license that can be
 found in the LICENSE file.
 -->
-<!-- Zinc launcher icon foreground, drawn inside the 66dp adaptive icon safe zone. -->
+<!-- Zinc launcher icon foreground. -->
+<!-- The logo is the "Chrome" icon of Streamline's free Core Gradient set
+     (https://streamlinehq.com), licensed under CC BY 4.0
+     (https://creativecommons.org/licenses/by/4.0/). Changes: scaled from its
+     14-unit canvas to 56dp and centered in the 108dp adaptive icon canvas,
+     inside the 66dp safe zone. See NOTICE.md. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Hexagon: zinc crystallizes in a hexagonal lattice. -->
     <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="3.5"
-        android:strokeLineJoin="round"
-        android:pathData="M54,28L76.5,41L76.5,67L54,80L31.5,67L31.5,41Z" />
-    <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="5"
-        android:strokeLineJoin="miter"
-        android:strokeLineCap="square"
-        android:pathData="M44,44L64,44L44,64L64,64" />
+        android:fillType="evenOdd"
+        android:pathData="M82 54.0001C82 69.464 69.464 82 54.0001 82l-0.0267 0l11.7518 -20.3546c1.4364 -2.1985 2.2716 -4.8257 2.2716 -7.6478c0 -2.6703 -0.7476 -5.166 -2.0449 -7.2892h13.6897c0.4704 0 0.9188 -0.0957 1.326 -0.2688c0.6728 2.405 1.0324 4.9407 1.0324 7.5604Zm-3.792 -14.0798H53.885l0.0773 0.0773c-5.605 0.0135 -10.436 3.3207 -12.66 8.0886L34.1536 35.7042c-0.1756 -0.3041 -0.3963 -0.5658 -0.6489 -0.7816C38.6166 29.4332 45.9074 26 54.0001 26C64.3311 26 73.3552 31.595 78.208 39.9202ZM48.0322 80.2904c-0.1826 0.3164 -0.301 0.652 -0.3594 0.992C35.2563 78.4144 26 67.288 26 54.0001c0 -5.0856 1.3558 -9.8546 3.7258 -13.9651L41.8358 61.0102c0.0895 0.155 0.1907 0.299 0.302 0.4315c2.4774 3.9385 6.8626 6.5559 11.859 6.5559c0.3906 0 0.7776 -0.016 1.1602 -0.0476l-7.1247 12.3404Zm12.8783 -22.3058c0.0506 -0.0877 0.105 -0.1718 0.1628 -0.2524c0.5896 -1.1148 0.9235 -2.3858 0.9235 -3.7347c0 -4.4183 -3.5818 -8 -8 -8c-4.4183 0 -8 3.5817 -8 8c0 4.4183 3.5817 8 8 8c2.7595 0 5.1926 -1.3972 6.6307 -3.5226l0.2831 -0.4903Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="28.152"
+                android:startY="30.524"
+                android:endX="91.976"
+                android:endY="66.5"
+                android:startColor="#FF00D078"
+                android:endColor="#FF007DF0" />
+        </aapt:attr>
+    </path>
 </vector>

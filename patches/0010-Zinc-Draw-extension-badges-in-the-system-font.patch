@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Zinc Authors <zinc@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 12:31:56 +0000
+Subject: [PATCH 10/10] Zinc: Draw extension badges in the system font
+
+On Android, IconWithBadgeImageSource asked gfx for a font with an empty
+family name. Android's Skia font manager has no family with that name,
+so gfx fell back to its Android fallback family, "serif", and badges
+such as an ad blocker's count were drawn in a serif font. Ask for
+"sans-serif" instead, the family of the system's default typeface.
+
+diff --git a/chrome/browser/ui/extensions/icon_with_badge_image_source.cc b/chrome/browser/ui/extensions/icon_with_badge_image_source.cc
+index e5bb67c0..44945a0b 100644
+--- a/chrome/browser/ui/extensions/icon_with_badge_image_source.cc
++++ b/chrome/browser/ui/extensions/icon_with_badge_image_source.cc
+@@ -108,8 +108,11 @@ void IconWithBadgeImageSource::SetBadge(std::unique_ptr<Badge> badge) {
+   // Since typography is not currently supported on Android, we use a hardcode
+   // way to set the text now.
+   constexpr int kBadgeFontSize = 11;
++  // Zinc: Android has no font with an empty family name, so gfx fell back to
++  // its Android fallback family, "serif". Ask for "sans-serif", the family of
++  // the system's default typeface (Typeface.DEFAULT).
+   gfx::FontList base_font =
+-      gfx::FontList(gfx::Font(std::string(), kBadgeFontSize));
++      gfx::FontList(gfx::Font("sans-serif", kBadgeFontSize));
+ #else
+   gfx::FontList base_font = views::TypographyProvider::Get().GetFont(
+       views::style::CONTEXT_BADGE, views::style::STYLE_SECONDARY);

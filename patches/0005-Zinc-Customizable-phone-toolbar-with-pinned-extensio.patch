@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Zinc Authors <zinc@users.noreply.github.com>
 Date: Tue, 27 Oct 2026 11:45:33 +0000
-Subject: [PATCH 5/8] Zinc: Customizable phone toolbar with pinned extensions
+Subject: [PATCH 05/10] Zinc: Customizable phone toolbar with pinned extensions
 
 The phone toolbar gets up to four customizable buttons (see the overlay
 package org.chromium.chrome.browser.toolbar.zinc). Each button can be

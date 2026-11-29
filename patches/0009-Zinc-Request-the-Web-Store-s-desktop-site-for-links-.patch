@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Zinc Authors <zinc@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 12:31:54 +0000
+Subject: [PATCH 09/10] Zinc: Request the Web Store's desktop site for links
+ too
+
+The Chrome Web Store offers "Add to Chrome" only on its desktop site. On
+its mobile site it offers "Add to desktop", which sends the extension to
+a desktop computer through the user's Google account and does nothing
+useful in Zinc.
+
+DesktopSiteUtils#shouldOverrideDesktopSite() already requests the
+store's desktop site, but it only decides the user agent of navigations
+that the browser starts (typed URLs, bookmarks, menus). Navigations that
+pages start, such as tapping a link to the store in search results or
+moving between the store's own pages, take their user agent from
+RequestDesktopSiteWebContentsObserverAndroid, which only looked at the
+desktop-site settings. Make it request the desktop site for the store
+too.
+
+diff --git a/chrome/browser/content_settings/request_desktop_site_web_contents_observer_android.cc b/chrome/browser/content_settings/request_desktop_site_web_contents_observer_android.cc
+index 44347aed..85717bcb 100644
+--- a/chrome/browser/content_settings/request_desktop_site_web_contents_observer_android.cc
++++ b/chrome/browser/content_settings/request_desktop_site_web_contents_observer_android.cc
+@@ -26,6 +26,8 @@
+ #include "content/public/common/content_features.h"
+ #include "services/metrics/public/cpp/ukm_builders.h"
+ #include "ui/display/screen.h"
++#include "url/gurl.h"
++#include "url/url_constants.h"
+ 
+ namespace rds_web_contents_observer {
+ // Keep in sync with UserAgentRequestType in tools/metrics/histograms/enums.xml.
+@@ -37,6 +39,21 @@ enum class UserAgentRequestType {
+ 
+ static std::optional<bool> s_is_oem_allowlisted_for_external_display_desktop_ua;
+ 
++namespace {
++
++// Zinc: Returns whether |url| belongs to the Chrome Web Store. Keep in sync
++// with DesktopSiteUtils#isChromeWebStoreUrl().
++bool IsChromeWebStoreUrl(const GURL& url) {
++  if (!url.SchemeIs(url::kHttpsScheme)) {
++    return false;
++  }
++  return url.host_piece() == "chromewebstore.google.com" ||
++         (url.host_piece() == "chrome.google.com" &&
++          url.path_piece().starts_with("/webstore"));
++}
++
++}  // namespace
++
+ RequestDesktopSiteWebContentsObserverAndroid::
+     RequestDesktopSiteWebContentsObserverAndroid(content::WebContents* contents)
+     : content::WebContentsObserver(contents),
+@@ -95,6 +112,14 @@ void RequestDesktopSiteWebContentsObserverAndroid::DidStartNavigation(
+       ShouldAllowOnExternalDisplay(is_global_setting);
+   desktop_mode |= should_allow_on_external_display;
+ 
++  // Zinc: The Chrome Web Store offers "Add to Chrome" only on its desktop site;
++  // its mobile site offers "Add to desktop", which sends the extension to a
++  // desktop computer instead of installing it here. Always request the desktop
++  // site, as DesktopSiteUtils#shouldOverrideDesktopSite() does for navigations
++  // that the browser starts (typed URLs, bookmarks, menus). This covers links
++  // and navigations started by pages, including the store's own.
++  desktop_mode |= IsChromeWebStoreUrl(url);
++
+   // Override UA for renderer initiated navigation only. UA override for browser
+   // initiated navigation is handled on Java side. This is to workaround known
+   // issues crbug.com/40801643 and crbug.com/40799177.

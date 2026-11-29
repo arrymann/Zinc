@@ -33,7 +33,12 @@ device, which the extensions toolbar needs.
 The Chrome Web Store decides whether to offer "Add to Chrome" from the user
 agent, so patch `0003` makes `DesktopSiteUtils.shouldOverrideDesktopSite()`
 request the desktop site for `chromewebstore.google.com` (and the legacy
-`chrome.google.com/webstore`).
+`chrome.google.com/webstore`). That method only decides the user agent of
+navigations that the browser starts (typed URLs, bookmarks, menus); for those
+that pages start, such as links and the store's own page changes, patch `0009`
+does the same in `RequestDesktopSiteWebContentsObserverAndroid`. The store's
+mobile site would offer *Add to desktop*, which sends the extension to a
+computer through the user's Google account.
 
 Installs are confirmed in upstream's extension install dialog, which ignores
 every tap while a window of another app covers part of the screen (a
@@ -150,6 +155,12 @@ the request-access button, then as many pinned actions as fit. The rest stay
 reachable from the puzzle menu. Whether the puzzle button is always visible is
 the upstream `extensions.pin_extensions_menu_button` pref (default on), which
 Settings > Toolbar exposes as *Show Extensions button*.
+
+Extension icons and their badges are drawn by upstream's
+`IconWithBadgeImageSource` in C++. On Android it asked for a font with an
+empty family name, which Android's Skia font manager does not have, so badges
+fell back to a serif font; patch `0010` asks for `sans-serif`, the family of
+the system's default typeface.
 
 ## Google accounts
 

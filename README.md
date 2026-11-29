@@ -62,6 +62,11 @@ The patches:
 8. **No browser sign-in**: signing in to the browser needs Google's account
    manager, which only Google Chrome has. Zinc turns browser sign-in off
    instead of crashing, and Google websites use their regular web sign-in.
+9. **Web Store desktop site for links too**: links to the store, and the
+   store's own page changes, also get its desktop site, which offers *Add to
+   Chrome*. The mobile site offers *Add to desktop*, which sends the extension
+   to a computer instead.
+10. **Extension badges in the system font** instead of a serif font.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the pieces fit
 together.
@@ -107,7 +112,9 @@ Home opens the homepage in a new tab, and the tab switcher shows its tab menu.
 (also in ⋮ > Extensions) and tap *Add to Chrome*. Manage them at
 `chrome://extensions`. If Zinc says that another app is showing on top of it,
 close that app's floating window (a chat bubble, a screen filter, a
-picture-in-picture video) and tap again.
+picture-in-picture video) and tap again. If the store ever offers *Add to
+desktop* instead of *Add to Chrome* (which can happen when another site
+redirects you to it), reload the page.
 
 **Pin and unpin extensions**: tap the puzzle button next to the ⋮ menu and tap
 the pin next to an extension. To unpin, long-press the extension's icon on the
