@@ -22,6 +22,10 @@ on:
         description: Name of that run's APK artifact
         required: false
         default: zinc-apk-x64
+      mapping-artifact:
+        description: Name of that run's R8 mapping artifact
+        required: false
+        default: zinc-r8-mapping-x64
 
 permissions:
   contents: read
@@ -72,6 +76,30 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bash scripts/ci/device_smoke_test.sh apk device-test
+
+      - name: Download the R8 mapping
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.mapping-artifact }}
+          path: r8-mapping
+          run-id: ${{ inputs.build-run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Deobfuscate Java crash stack traces
+        if: always()
+        run: |
+          crash=device-test/crash.txt
+          mapping="$(ls r8-mapping/*.mapping 2> /dev/null | head -n 1)"
+          retrace="$(ls "${ANDROID_HOME}"/cmdline-tools/*/bin/retrace 2> /dev/null | sort | tail -n 1)"
+          if [[ ! -s "${crash}" ]]; then
+            echo "No crashes."
+          elif [[ -z "${mapping}" || -z "${retrace}" ]]; then
+            echo "Cannot deobfuscate: mapping '${mapping}', retrace '${retrace}'."
+          else
+            "${retrace}" "${mapping}" "${crash}" | tee device-test/crash-retraced.txt
+          fi
 
       - name: Upload screenshots and logs
         if: always()
