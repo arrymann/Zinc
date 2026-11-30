@@ -74,23 +74,25 @@ dump_ui() {
 }
 
 # snap NAME: saves a screenshot and a UI dump as NN-NAME.png/.xml and logs
-# what is on the screen. Answers "<app> isn't responding" dialogs with Wait
-# first (a slow emulator shows them for its launcher), and records a failure
-# if the app is Zinc.
+# what is on the screen. Answers "<app> isn't responding" dialogs first: a
+# slow emulator shows them for its own launcher, which is closed; for Zinc
+# the test records a failure and waits.
 snap() {
   step=$((step + 1))
   local base summary attempt
   base="$(printf '%02d' "${step}")-$1"
   last_dump="${out}/${base}.xml"
-  for attempt in 1 2 3; do
+  for attempt in 1 2 3 4 5; do
     dump_ui "${last_dump}"
     summary="$(python3 -I "${ui_tool}" --summary "${last_dump}")"
     [[ "${summary}" == *"isn't responding"* ]] || break
     log "Screen ${base}: ${summary}"
     if [[ "${summary}" == *"Zinc isn't responding"* ]]; then
       fail "Zinc stopped responding (ANR) at ${base}"
+      tap "id:aerr_wait" "text:Wait" || break
+    else
+      tap "id:aerr_close" "text:Close app" "id:aerr_wait" "text:Wait" || break
     fi
-    tap "id:aerr_wait" "text:Wait" || break
     sleep 5
   done
   adb exec-out screencap -p > "${out}/${base}.png" 2> /dev/null
