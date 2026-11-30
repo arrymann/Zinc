@@ -117,9 +117,16 @@ finish() {
     log "Crash buffer:"
     cat "${out}/crash.txt"
   fi
-  log "Errors logged by Chromium code (last 80):"
-  grep -E ' [EF] (chromium|cr_[A-Za-z0-9_]+|AndroidRuntime|DEBUG|libc) *:' \
-    "${out}/logcat.txt" | tail -n 80
+  # Zinc's processes, from ActivityManager's "Start proc PID:app.zinc.browser"
+  # lines.
+  local pids
+  pids="$(grep -oE "Start proc [0-9]+:${pkg//./\\.}[:/]" "${out}/logcat.txt" |
+    grep -oE '[0-9]+' | sort -u | paste -sd '|' -)"
+  log "Errors logged by Zinc's processes (${pids:-none found}; last 80):"
+  if [[ -n "${pids}" ]]; then
+    awk -v pids="^(${pids})$" '$3 ~ pids && ($5 == "E" || $5 == "F")' \
+      "${out}/logcat.txt" | tail -n 80
+  fi
   log "${failures} failure(s)"
   [[ "${failures}" == 0 ]]
   exit
@@ -154,18 +161,38 @@ open_menu() {
     log "Opening the extensions menu with the puzzle button"
     tap "${puzzle}" || return 1
   else
-    log "Opening the extensions menu from ⋮ > Extensions > Open extensions menu"
+    log "Opening the extensions menu from the app menu"
     tap "${app_menu}" || return 1
     sleep 3
     snap "$1-app-menu"
-    tap "text:Extensions" || return 1
-    sleep 3
-    snap "$1-submenu"
-    tap "text:Open extensions menu" || return 1
+    # The app menu has "Open extensions menu" either as an item or in its
+    # "Extensions" submenu, possibly below the fold.
+    local attempt
+    for attempt in 1 2 3; do
+      if tap "text:Open extensions menu"; then
+        break
+      elif tap "text:Extensions"; then
+        sleep 3
+        snap "$1-submenu"
+      else
+        scroll_up "id:app_menu_list"
+        snap "$1-app-menu-scrolled"
+      fi
+      [[ "${attempt}" == 3 ]] && return 1
+    done
   fi
   sleep 4
   snap "$1"
   has "${pin_row}"
+}
+
+# scroll_up SELECTOR: swipes the content of the matching view up.
+scroll_up() {
+  local found x y
+  found="$(python3 -I "${ui_tool}" "${last_dump}" "$1")" || return 1
+  read -r x y _ <<< "${found}"
+  adb shell input swipe "${x}" "$((y + 100))" "${x}" "$((y - 100))" 300
+  sleep 2
 }
 
 # close_menu NAME: closes the extensions menu with its close button.
