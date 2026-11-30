@@ -10,7 +10,9 @@ Usage: device_ui.py DUMP.xml SELECTOR [SELECTOR...]
        device_ui.py --summary DUMP.xml
 
 Each SELECTOR is `id:<name>`, `text:<text>` or `desc:<content-desc>` (exact,
-case-sensitive matches). `id:` compares only the name after "id/", because the
+case-sensitive matches; a text or description also matches its first line,
+such as "Dark Reader" for a toolbar icon described as "Dark Reader\nHas access
+to this site"). `id:` compares only the name after "id/", because the
 package part of a resource id depends on how the APK was built. The selectors
 are tried in order and the first visible match wins. Prints "X Y SELECTOR"
 (the center of the view and the selector that matched) and exits 0, or exits 1
@@ -51,7 +53,8 @@ def _matches(node, kind, value):
     if kind == 'id':
         resource_id = node.get('resource-id') or ''
         return bool(resource_id) and _short_id(resource_id) == _short_id(value)
-    return node.get(_ATTRS[kind]) == value
+    actual = node.get(_ATTRS[kind]) or ''
+    return actual == value or actual.split('\n', 1)[0] == value
 
 
 def find(root, selector):
@@ -69,7 +72,7 @@ def find(root, selector):
 def _describe(node):
     items = []
     for attr, prefix in (('text', ''), ('content-desc', 'desc:')):
-        value = (node.get(attr) or '').strip()
+        value = ' '.join((node.get(attr) or '').split())
         if value:
             items.append(prefix + value[:40])
     resource_id = node.get('resource-id') or ''
