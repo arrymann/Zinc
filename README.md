@@ -111,18 +111,23 @@ Back and Forward show the navigation history, Reload does a hard reload,
 Home opens the homepage in a new tab, and the tab switcher shows its tab menu.
 
 **Install extensions**: open the [Chrome Web Store](https://chromewebstore.google.com)
-(also in ⋮ > Extensions) and tap *Add to Chrome*. Manage them at
-`chrome://extensions`. If Zinc says that another app is showing on top of it,
-close that app's floating window (a chat bubble, a screen filter, a
-picture-in-picture video) and tap again. If the store ever offers *Add to
-desktop* instead of *Add to Chrome* (which can happen when another site
-redirects you to it), reload the page.
+(also from the extensions menu: *Open Chrome Web Store* or *Discover more
+extensions*), tap *Add to Chrome*, then *Add extension*. The store also shows
+a "Switch to Chrome?" banner, as it does in every Chromium-based browser;
+installing works anyway. Manage extensions with *Manage extensions* in the
+extensions menu or at `chrome://extensions`. If Zinc says that another app is
+showing on top of it, close that app's floating window (a chat bubble, a
+screen filter, a picture-in-picture video) and tap again. If the store ever
+offers *Add to desktop* instead of *Add to Chrome*, reload the page.
 
-**Pin and unpin extensions**: tap the puzzle button next to the ⋮ menu and tap
-the pin next to an extension. To unpin, long-press the extension's icon on the
-toolbar and choose *Unpin*, or tap the pin again in the puzzle menu. Drag
-pinned icons to reorder them. The puzzle button itself can be hidden in
-Settings > Toolbar (it then stays reachable from ⋮ > Extensions).
+**Pin and unpin extensions**: open the extensions menu with the puzzle button
+next to ⋮ (or with ⋮ > *Open extensions menu*), tap the pin button next to an
+extension and choose *Pin to toolbar* or *Unpin from toolbar*. New extensions
+are pinned when you install them. Long-pressing an extension's icon on the
+toolbar opens the same choices. Drag pinned icons to reorder them. *Pin to
+toolbar* at the bottom of the extensions menu (or Settings > Toolbar > *Show
+Extensions button*) shows or hides the puzzle button itself; the menu stays
+reachable from ⋮ > *Open extensions menu*.
 
 ## Status
 
@@ -134,7 +139,13 @@ What has been verified:
 - The toolbar model (button layout rules, persistence format, width planning)
   is covered by unit tests that run without Chromium (`gradle -p standalone test`).
 - All new and patched Java files parse with `javac`.
-- The *Build APK* workflow builds the arm64 APK.
+- The *Build APK* workflow builds the arm64 APK (and an x86-64 one).
+- On Android emulators with 411dp, 360dp and 320dp wide screens (the *Device
+  test* workflow, on the x86-64 build): the first run; following a link to
+  the Chrome Web Store opens its desktop page with *Add to Chrome*;
+  installing an extension from it; and switching the extensions menu's *Pin
+  to toolbar* off and on (with the switch, with the row, from the app menu,
+  and twice in quick succession) without a crash.
 
 Testing on devices has only just started, so please report problems. Known
 gaps:
@@ -145,6 +156,14 @@ gaps:
   in to Google websites in the page works as usual.
 - Tablets keep Chromium's tablet toolbar, which already shows extensions; the
   customizable buttons are for the phone toolbar.
+- Pinned extensions only get the room the address box can spare (it keeps at
+  least 144dp). With the two default buttons, a 411dp wide phone fits the
+  puzzle button and one extension icon, a 360dp one only the puzzle button,
+  and screens narrower than about 336dp not even that; the extensions menu is
+  then in ⋮ > *Open extensions menu*. Fewer customizable buttons leave more
+  room.
+- Some of Chromium's own texts still say Chrome or Chromium, for example
+  "Welcome to Chrome" on the first-run screen.
 - Extension support is upstream Chromium's desktop-Android implementation and
   inherits its limits. APIs that need a side panel are unavailable because Zinc
   turns the side panel off on phones.
