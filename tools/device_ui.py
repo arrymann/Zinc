@@ -9,13 +9,17 @@ Used by scripts/ci/device_smoke_test.sh to drive Zinc on an emulator.
 Usage: device_ui.py DUMP.xml SELECTOR [SELECTOR...]
        device_ui.py --summary DUMP.xml
 
-Each SELECTOR is `id:<resource-id>`, `text:<text>` or `desc:<content-desc>`
-(exact, case-sensitive matches). The selectors are tried in order and the
-first visible match wins. Prints "X Y SELECTOR" (the center of the view and
-the selector that matched) and exits 0, or exits 1 if nothing matches.
+Each SELECTOR is `id:<name>`, `text:<text>` or `desc:<content-desc>` (exact,
+case-sensitive matches). `id:` compares only the name after "id/", because the
+package part of a resource id depends on how the APK was built. The selectors
+are tried in order and the first visible match wins. Prints "X Y SELECTOR"
+(the center of the view and the selector that matched) and exits 0, or exits 1
+if nothing matches.
 
 --summary prints one line listing the texts, descriptions and short resource
-ids of the visible views, to show in a CI log what is on the screen.
+ids of the visible views (switches with their state, e.g. "#name[on]"), to
+show in a CI log what is on the screen. The status and navigation bars are
+left out.
 """
 
 import re
@@ -24,43 +28,60 @@ import xml.etree.ElementTree as ET
 
 _BOUNDS = re.compile(r'\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]')
 _ATTRS = {'id': 'resource-id', 'text': 'text', 'desc': 'content-desc'}
+_SYSTEM_UI = 'com.android.systemui'
+
+
+def _short_id(resource_id):
+    return resource_id.rpartition('/')[2]
+
+
+def _center(node):
+    match = _BOUNDS.fullmatch(node.get('bounds', ''))
+    if not match:
+        return None
+    x1, y1, x2, y2 = (int(v) for v in match.groups())
+    if x2 <= x1 or y2 <= y1:
+        return None
+    return (x1 + x2) // 2, (y1 + y2) // 2
+
+
+def _matches(node, kind, value):
+    if kind == 'id':
+        resource_id = node.get('resource-id') or ''
+        return bool(resource_id) and _short_id(resource_id) == _short_id(value)
+    return node.get(_ATTRS[kind]) == value
 
 
 def find(root, selector):
     kind, _, value = selector.partition(':')
-    attr = _ATTRS[kind]
+    if kind not in _ATTRS:
+        raise ValueError(f'unknown selector {selector!r}')
     for node in root.iter('node'):
-        if node.get(attr) != value:
-            continue
-        match = _BOUNDS.fullmatch(node.get('bounds', ''))
-        if not match:
-            continue
-        x1, y1, x2, y2 = (int(v) for v in match.groups())
-        if x2 <= x1 or y2 <= y1:
-            continue
-        return (x1 + x2) // 2, (y1 + y2) // 2
+        if _matches(node, kind, value):
+            center = _center(node)
+            if center:
+                return center
     return None
 
 
 def summary(root):
     items = []
     for node in root.iter('node'):
-        match = _BOUNDS.fullmatch(node.get('bounds', ''))
-        if not match:
-            continue
-        x1, y1, x2, y2 = (int(v) for v in match.groups())
-        if x2 <= x1 or y2 <= y1:
+        if node.get('package') == _SYSTEM_UI or not _center(node):
             continue
         for attr, prefix in (('text', ''), ('content-desc', 'desc:')):
             value = (node.get(attr) or '').strip()
             if value:
                 items.append(prefix + value[:40])
-        rid = node.get('resource-id') or ''
-        if rid:
-            items.append('#' + rid.rpartition('/')[2])
+        resource_id = node.get('resource-id') or ''
+        if resource_id:
+            item = '#' + _short_id(resource_id)
+            if node.get('checkable') == 'true':
+                item += '[on]' if node.get('checked') == 'true' else '[off]'
+            items.append(item)
     seen = set()
     unique = [i for i in items if not (i in seen or seen.add(i))]
-    return ' | '.join(unique)[:1500]
+    return ' | '.join(unique) or '(nothing visible)'
 
 
 def main(argv):
@@ -79,7 +100,11 @@ def main(argv):
         print(f'cannot read {argv[1]}: {e}', file=sys.stderr)
         return 1
     for selector in argv[2:]:
-        center = find(root, selector)
+        try:
+            center = find(root, selector)
+        except ValueError as e:
+            print(e, file=sys.stderr)
+            return 2
         if center:
             print(*center, selector)
             return 0
