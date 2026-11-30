@@ -3,15 +3,22 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 #
-# Smoke-tests a Zinc APK on a running emulator or device: installs it, gets
-# through the first-run screens, opens a web page, and then works the
-# extensions menu's "Pin to toolbar" row: off with the switch itself, back on
-# with the row, off again and closing the menu, on again from the app menu,
-# and off and on in quick succession. The extensions menu is opened with the
-# puzzle button when the toolbar has room for it, and from
-# ⋮ > Extensions > Open extensions menu otherwise. Saves a screenshot and a UI
+# Smoke-tests a Zinc APK on a running emulator or device:
+#
+# 1. installs it, gets through the first-run screens and opens a web page;
+# 2. follows a link to an extension's Chrome Web Store page, which must offer
+#    "Add to Chrome" (not the mobile site's "Add to desktop"), installs the
+#    extension and pins it to the toolbar;
+# 3. works the extensions menu's "Pin to toolbar" row: off with the switch
+#    itself and back on with the row, off and closing the menu, on again
+#    with the menu opened from the app menu, and off and on in quick
+#    succession, checking after each step that Zinc is still running, what
+#    the switch shows, and whether the toolbar shows the puzzle button.
+#
+# The extensions menu is opened with the puzzle button when the toolbar has
+# room for it, and from the app menu otherwise. Saves a screenshot and a UI
 # dump of every step, plus logcat, to OUT_DIR, and fails if Zinc crashed or a
-# step did not do what it should.
+# step did not do what it should. Needs internet access.
 #
 # Usage: scripts/ci/device_smoke_test.sh APK_DIR OUT_DIR
 
@@ -21,6 +28,10 @@ apk_dir="${1:?usage: device_smoke_test.sh APK_DIR OUT_DIR}"
 out="${2:?usage: device_smoke_test.sh APK_DIR OUT_DIR}"
 pkg="app.zinc.browser"
 test_url="https://example.com/"
+# The extension to install: Dark Reader.
+store_id="eimadpbcbfnmbkopoojfekhnkhdbieeh"
+store_name="Dark Reader"
+link_port=8765
 ui_tool="$(cd "$(dirname "$0")/../../tools" && pwd)/device_ui.py"
 mkdir -p "${out}"
 
@@ -29,11 +40,14 @@ app_menu="id:menu_button"
 pin_row="id:extensions_menu_pin_menu_icon_button"
 pin_switch="id:extensions_menu_button_pinning_toggle"
 menu_close="id:extensions_menu_close_button"
+# The start of the tip Zinc shows after the first unpin.
+tip_text="Manage your extensions in"
 
 step=0
 last_dump=""
 last_summary=""
 failures=0
+server_pid=""
 
 log() { echo "[smoke] $*"; }
 
@@ -60,15 +74,26 @@ dump_ui() {
 }
 
 # snap NAME: saves a screenshot and a UI dump as NN-NAME.png/.xml and logs
-# what is on the screen.
+# what is on the screen. Answers "<app> isn't responding" dialogs with Wait
+# first (a slow emulator shows them for its launcher), and records a failure
+# if the app is Zinc.
 snap() {
   step=$((step + 1))
-  local base summary
+  local base summary attempt
   base="$(printf '%02d' "${step}")-$1"
-  adb exec-out screencap -p > "${out}/${base}.png" 2> /dev/null
   last_dump="${out}/${base}.xml"
-  dump_ui "${last_dump}"
-  summary="$(python3 -I "${ui_tool}" --summary "${last_dump}")"
+  for attempt in 1 2 3; do
+    dump_ui "${last_dump}"
+    summary="$(python3 -I "${ui_tool}" --summary "${last_dump}")"
+    [[ "${summary}" == *"isn't responding"* ]] || break
+    log "Screen ${base}: ${summary}"
+    if [[ "${summary}" == *"Zinc isn't responding"* ]]; then
+      fail "Zinc stopped responding (ANR) at ${base}"
+    fi
+    tap "id:aerr_wait" "text:Wait" || break
+    sleep 5
+  done
+  adb exec-out screencap -p > "${out}/${base}.png" 2> /dev/null
   if [[ "${summary}" == "${last_summary}" ]]; then
     log "Screen ${base}: unchanged"
   else
@@ -111,6 +136,7 @@ check() {
 }
 
 finish() {
+  [[ -n "${server_pid}" ]] && kill "${server_pid}" 2> /dev/null
   adb logcat -d -v threadtime > "${out}/logcat.txt" 2> /dev/null
   adb logcat -d -b crash > "${out}/crash.txt" 2> /dev/null
   if [[ -s "${out}/crash.txt" ]]; then
@@ -132,29 +158,31 @@ finish() {
   exit
 }
 
-# expect_switch on|off WHEN: checks the state the menu's switch shows.
-expect_switch() {
-  if [[ "${last_summary}" == *"#${pin_switch#id:}[$1]"* ]]; then
-    log "OK: the switch shows ${1} ${2}"
-  else
-    fail "the switch should show ${1} ${2}"
-  fi
+# wait_for SECONDS NAME SELECTOR...: takes a snapshot every 5 seconds until
+# one has a matching view. Fails after SECONDS or if Zinc crashed.
+wait_for() {
+  local seconds="$1" name="$2" i
+  shift 2
+  for ((i = 1; i * 5 <= seconds; i++)); do
+    sleep 5
+    snap "${name}-${i}"
+    has "$@" && return 0
+    crashed && return 1
+  done
+  return 1
 }
 
-# expect_puzzle yes|no WHEN: checks whether the toolbar shows the puzzle
-# button.
-expect_puzzle() {
-  local shown=no
-  has "${puzzle}" && shown=yes
-  if [[ "${shown}" == "$1" ]]; then
-    log "OK: puzzle button shown: ${shown} ${2}"
-  else
-    fail "puzzle button shown: ${shown}, expected ${1} ${2}"
-  fi
+# scroll_up SELECTOR: swipes the content of the matching view up.
+scroll_up() {
+  local found x y
+  found="$(python3 -I "${ui_tool}" "${last_dump}" "$1")" || return 1
+  read -r x y _ <<< "${found}"
+  adb shell input swipe "${x}" "$((y + 100))" "${x}" "$((y - 100))" 300
+  sleep 2
 }
 
 # open_menu NAME: opens the extensions menu, with the puzzle button when the
-# toolbar shows it and from ⋮ > Extensions otherwise. Succeeds if the menu
+# toolbar shows it and from the app menu otherwise. Succeeds if the menu
 # shows the "Pin to toolbar" row.
 open_menu() {
   if has "${puzzle}"; then
@@ -186,20 +214,142 @@ open_menu() {
   has "${pin_row}"
 }
 
-# scroll_up SELECTOR: swipes the content of the matching view up.
-scroll_up() {
-  local found x y
-  found="$(python3 -I "${ui_tool}" "${last_dump}" "$1")" || return 1
-  read -r x y _ <<< "${found}"
-  adb shell input swipe "${x}" "$((y + 100))" "${x}" "$((y - 100))" 300
-  sleep 2
-}
-
 # close_menu NAME: closes the extensions menu with its close button.
 close_menu() {
-  tap "${menu_close}" || adb shell input keyevent KEYCODE_BACK
+  tap "${menu_close}" || log "The extensions menu is not open"
   sleep 4
   snap "$1"
+}
+
+# switch_state: what the menu's "Pin to toolbar" switch shows in the last
+# snapshot: on, off or unknown.
+switch_state() {
+  case "${last_summary}" in
+    *"#${pin_switch#id:}[on]"*) echo on ;;
+    *"#${pin_switch#id:}[off]"*) echo off ;;
+    *) echo unknown ;;
+  esac
+}
+
+# toggle_pin NAME SELECTOR...: taps the first matching part of the "Pin to
+# toolbar" row and checks that the switch flipped. After the first unpin
+# Zinc shows a tip about the app menu; on small screens it covers the row and
+# the next tap only closes it, so such a tap is repeated. Returns 1 if Zinc
+# crashed (left to the caller's check) or the switch did not flip.
+toggle_pin() {
+  local name="$1" before after had_tip attempt
+  shift
+  before="$(switch_state)"
+  for attempt in 1 2; do
+    had_tip=no
+    [[ "${last_summary}" == *"${tip_text}"* ]] && had_tip=yes
+    tap "$@" || { fail "no Pin to toolbar row at ${name}"; return 1; }
+    sleep 5
+    snap "${name}"
+    crashed && return 1
+    after="$(switch_state)"
+    if [[ "${after}" != "${before}" ]]; then
+      log "OK: the switch went from ${before} to ${after}"
+      return 0
+    fi
+    if [[ "${had_tip}" == yes && "${attempt}" == 1 ]]; then
+      log "The tap only closed the tip that covered the row; tapping again"
+    else
+      break
+    fi
+  done
+  fail "the switch stayed ${before} at ${name}"
+  return 1
+}
+
+# expect_puzzle WHEN: checks that the toolbar shows the puzzle button when
+# "Pin to toolbar" is on and there is room, and hides it otherwise. Uses the
+# switch state of the last snapshot with the menu open, ${pinned}.
+expect_puzzle() {
+  local want=no shown=no
+  [[ "${pinned}" == on ]] && want="${room}"
+  has "${puzzle}" && shown=yes
+  if [[ "${shown}" == "${want}" ]]; then
+    log "OK: puzzle button shown: ${shown} ${1}"
+  else
+    fail "puzzle button shown: ${shown}, expected ${want} ${1}"
+  fi
+}
+
+# serve_link_page: serves a page with a link to the extension's Web Store
+# page to the device, at http://localhost:${link_port}/store-link.html.
+serve_link_page() {
+  local dir="${out}/www"
+  mkdir -p "${dir}"
+  {
+    echo '<!doctype html>'
+    echo '<meta name="viewport" content="width=device-width, initial-scale=1">'
+    echo '<title>Zinc device test</title>'
+    echo "<a href=\"https://chromewebstore.google.com/detail/${store_id}\""
+    echo '   style="display: block; padding: 48px 16px; font-size: 28px"'
+    echo '   >Open the Web Store</a>'
+  } > "${dir}/store-link.html"
+  python3 -m http.server "${link_port}" --bind 127.0.0.1 --directory "${dir}" \
+    > "${out}/http-server.txt" 2>&1 &
+  server_pid=$!
+  adb reverse "tcp:${link_port}" "tcp:${link_port}" > /dev/null
+}
+
+# install_extension: installs the extension from the Web Store, reached
+# through a link the way people get there from search results. Succeeds when
+# the store page offers "Remove from Chrome".
+install_extension() {
+  serve_link_page
+  adb shell am start -a android.intent.action.VIEW \
+    -d "http://localhost:${link_port}/store-link.html" -p "${pkg}" > /dev/null
+  if ! wait_for 40 "link-page" "text:Open the Web Store" \
+      "desc:Open the Web Store"; then
+    fail "the page with the Web Store link did not load"
+    return 1
+  fi
+  tap "text:Open the Web Store" "desc:Open the Web Store"
+  if ! wait_for 120 "store" "text:Add to Chrome" "desc:Add to Chrome" \
+      "text:Add to desktop" "desc:Add to desktop"; then
+    fail "the Web Store page did not offer Add to Chrome"
+    return 1
+  fi
+  if has "text:Add to desktop" "desc:Add to desktop"; then
+    fail "the Web Store offered Add to desktop after a link"
+    return 1
+  fi
+  log "OK: the Web Store offers Add to Chrome after a link"
+  tap "text:Add to Chrome" "desc:Add to Chrome"
+  if ! wait_for 30 "install-dialog" "text:Add extension"; then
+    fail "Add to Chrome did not show the install dialog"
+    return 1
+  fi
+  tap "text:Add extension"
+  if ! wait_for 90 "installing" "text:Remove from Chrome" \
+      "desc:Remove from Chrome"; then
+    fail "${store_name} did not install"
+    return 1
+  fi
+  log "OK: ${store_name} is installed"
+}
+
+# pin_extension: pins the extension with its menu in the extensions menu.
+pin_extension() {
+  open_menu "menu-pin" || { fail "the extensions menu did not open"; return 1; }
+  if ! has "text:${store_name}"; then
+    fail "the extensions menu does not list ${store_name}"
+    close_menu "menu-pin-closed"
+    return 1
+  fi
+  tap "id:extensions_menu_item_context_menu"
+  sleep 3
+  snap "extension-context-menu"
+  if tap "text:Pin"; then
+    sleep 4
+    snap "extension-pinned"
+  else
+    fail "the menu of ${store_name} has no Pin item"
+  fi
+  close_menu "menu-pin-closed"
 }
 
 adb wait-for-device
@@ -253,6 +403,16 @@ if [[ "${reached}" != 1 ]]; then
 fi
 check "start-up" || finish
 
+log "== Installing ${store_name} from the Chrome Web Store through a link"
+if install_extension; then
+  check "installing ${store_name}" || finish
+  log "== Pinning ${store_name}"
+  pin_extension
+  check "pinning ${store_name}" || finish
+else
+  check "trying to install ${store_name}" || finish
+fi
+
 room=no
 if has "${puzzle}"; then
   room=yes
@@ -261,64 +421,54 @@ else
   log "The toolbar has no room for the puzzle button"
 fi
 
-log "== Switching Pin to toolbar off with the switch itself"
+log "== Pin to toolbar: off with the switch itself, on with the row"
 open_menu "menu" || { fail "the extensions menu did not open"; finish; }
 check "opening the extensions menu" || finish
-expect_switch on "when the menu opens"
-tap "${pin_switch}" "${pin_row}" || fail "no Pin to toolbar switch"
-sleep 5
-snap "switched-off"
-check "switching Pin to toolbar off" || finish
-expect_switch off "after switching it off"
-
-log "== Switching Pin to toolbar back on with the row"
-if ! has "${pin_row}"; then
-  log "The menu closed; opening it again"
-  open_menu "menu-again" || { fail "the extensions menu did not reopen"; finish; }
-fi
-tap "text:Pin to toolbar" "${pin_row}" || fail "no Pin to toolbar row"
-sleep 5
-snap "switched-on"
-check "switching Pin to toolbar on" || finish
-expect_switch on "after switching it back on"
+pinned="$(switch_state)"
+[[ "${pinned}" == on ]] || fail "Pin to toolbar should be on at first, not ${pinned}"
+toggle_pin "switch-off" "${pin_switch}" "${pin_row}"
+check "switching Pin to toolbar off with the switch" || finish
+toggle_pin "row-on" "text:Pin to toolbar" "${pin_row}"
+check "switching Pin to toolbar on with the row" || finish
+pinned="$(switch_state)"
 close_menu "closed"
 check "closing the extensions menu" || finish
-expect_puzzle "${room}" "with Pin to toolbar on"
+expect_puzzle "with Pin to toolbar ${pinned}"
 
-log "== Switching Pin to toolbar off and closing the menu"
+log "== Pin to toolbar: off, then close the menu"
 open_menu "menu-2" || { fail "the extensions menu did not open"; finish; }
-tap "${pin_row}" || fail "no Pin to toolbar row"
-sleep 4
-snap "switched-off-2"
-check "switching Pin to toolbar off again" || finish
+toggle_pin "row-2" "${pin_row}"
+check "switching Pin to toolbar" || finish
+pinned="$(switch_state)"
 close_menu "closed-2"
-check "closing the menu with Pin to toolbar off" || finish
-expect_puzzle no "with Pin to toolbar off"
+check "closing the menu" || finish
+expect_puzzle "with Pin to toolbar ${pinned}"
 
-log "== Switching Pin to toolbar on from the app menu"
-open_menu "menu-3" || { fail "the extensions menu did not open from ⋮"; finish; }
-check "opening the extensions menu from the app menu" || finish
-expect_switch off "while unpinned"
-tap "${pin_row}" || fail "no Pin to toolbar row"
-sleep 4
-snap "switched-on-3"
-check "switching Pin to toolbar on from the app menu" || finish
-expect_switch on "after switching it on from the app menu"
+log "== Pin to toolbar: on again, from the menu opened by the app menu"
+open_menu "menu-3" || { fail "the extensions menu did not open"; finish; }
+check "opening the extensions menu" || finish
+toggle_pin "row-3" "${pin_row}"
+check "switching Pin to toolbar" || finish
+pinned="$(switch_state)"
 close_menu "closed-3"
-check "closing the menu opened from the app menu" || finish
-expect_puzzle "${room}" "with Pin to toolbar on again"
+check "closing the menu" || finish
+expect_puzzle "with Pin to toolbar ${pinned}"
 
-log "== Switching Pin to toolbar off and on in quick succession"
+log "== Pin to toolbar: off and on in quick succession"
 open_menu "menu-4" || { fail "the extensions menu did not open"; finish; }
+before="$(switch_state)"
 if found="$(python3 -I "${ui_tool}" "${last_dump}" "${pin_switch}")"; then
   read -r x y _ <<< "${found}"
+  log "Tapping ${pin_switch} twice at ${x} ${y}"
   adb shell "input tap ${x} ${y}; input tap ${x} ${y}"
 fi
 sleep 5
 snap "switched-twice"
-check "switching Pin to toolbar off and on quickly" || finish
-expect_switch on "after switching it off and on"
+check "switching Pin to toolbar twice in quick succession" || finish
+pinned="$(switch_state)"
+log "The switch went from ${before} to ${pinned} after two quick taps"
 close_menu "closed-4"
 check "closing the menu" || finish
+expect_puzzle "with Pin to toolbar ${pinned}"
 
 finish

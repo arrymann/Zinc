@@ -148,9 +148,10 @@ stack traces back into readable names.
 Choosing *cpu* `x64` builds an x86-64 APK instead (artifact `zinc-apk-x64`).
 The *Device test* workflow installs such an APK on Android emulators with
 411dp, 360dp and 320dp wide screens, walks through the first-run screens,
-opens a web page and switches the extensions menu's *Pin to toolbar* off and
-on in several ways (`scripts/ci/device_smoke_test.sh`), and uploads
-screenshots, UI dumps and logcat. Start it with the ID of the *Build APK* run
-(the number at the end of the run's address). It needs the x64 build:
-Chromium's arm64 libraries crash at start-up under the emulator's ARM
-translation.
+follows a link to an extension's Chrome Web Store page, installs and pins the
+extension, and switches the extensions menu's *Pin to toolbar* off and on in
+several ways (`scripts/ci/device_smoke_test.sh`). It uploads screenshots, UI
+dumps and logcat, and prints Java crash stack traces with readable names.
+Start it with the ID of the *Build APK* run (the number at the end of the
+run's address). It needs the x64 build: Chromium's arm64 libraries crash at
+start-up under the emulator's ARM translation.

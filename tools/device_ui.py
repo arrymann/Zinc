@@ -18,8 +18,8 @@ if nothing matches.
 
 --summary prints one line listing the texts, descriptions and short resource
 ids of the visible views (switches with their state, e.g. "#name[on]"), to
-show in a CI log what is on the screen. The status and navigation bars are
-left out.
+show in a CI log what is on the screen. Web page content comes last and is
+cut short; the status and navigation bars are left out.
 """
 
 import re
@@ -29,6 +29,8 @@ import xml.etree.ElementTree as ET
 _BOUNDS = re.compile(r'\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]')
 _ATTRS = {'id': 'resource-id', 'text': 'text', 'desc': 'content-desc'}
 _SYSTEM_UI = 'com.android.systemui'
+_WEB_VIEW = 'android.webkit.WebView'
+_WEB_ITEMS = 30
 
 
 def _short_id(resource_id):
@@ -64,24 +66,46 @@ def find(root, selector):
     return None
 
 
-def summary(root):
+def _describe(node):
     items = []
-    for node in root.iter('node'):
-        if node.get('package') == _SYSTEM_UI or not _center(node):
-            continue
-        for attr, prefix in (('text', ''), ('content-desc', 'desc:')):
-            value = (node.get(attr) or '').strip()
-            if value:
-                items.append(prefix + value[:40])
-        resource_id = node.get('resource-id') or ''
-        if resource_id:
-            item = '#' + _short_id(resource_id)
-            if node.get('checkable') == 'true':
-                item += '[on]' if node.get('checked') == 'true' else '[off]'
-            items.append(item)
+    for attr, prefix in (('text', ''), ('content-desc', 'desc:')):
+        value = (node.get(attr) or '').strip()
+        if value:
+            items.append(prefix + value[:40])
+    resource_id = node.get('resource-id') or ''
+    if resource_id:
+        item = '#' + _short_id(resource_id)
+        if node.get('checkable') == 'true':
+            item += '[on]' if node.get('checked') == 'true' else '[off]'
+        items.append(item)
+    return items
+
+
+def _unique(items):
     seen = set()
-    unique = [i for i in items if not (i in seen or seen.add(i))]
-    return ' | '.join(unique) or '(nothing visible)'
+    return [i for i in items if not (i in seen or seen.add(i))]
+
+
+def summary(root):
+    app_items, web_items = [], []
+
+    def visit(element, in_web):
+        for child in element:
+            if child.tag != 'node':
+                visit(child, in_web)
+                continue
+            if child.get('package') != _SYSTEM_UI and _center(child):
+                (web_items if in_web else app_items).extend(_describe(child))
+            visit(child, in_web or child.get('class') == _WEB_VIEW)
+
+    visit(root, False)
+    text = ' | '.join(_unique(app_items)) or '(nothing visible)'
+    web_items = _unique(web_items)
+    if web_items:
+        text += ' || page: ' + ' | '.join(web_items[:_WEB_ITEMS])
+        if len(web_items) > _WEB_ITEMS:
+            text += f' | ... {len(web_items) - _WEB_ITEMS} more'
+    return text
 
 
 def main(argv):
