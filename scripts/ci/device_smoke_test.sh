@@ -34,6 +34,7 @@ snap() {
   adb shell uiautomator dump /sdcard/zinc_ui.xml > /dev/null 2>&1
   adb exec-out cat /sdcard/zinc_ui.xml > "${out}/${base}.xml" 2> /dev/null
   last_dump="${out}/${base}.xml"
+  log "Screen ${base}: $(python3 -I "${ui_tool}" --summary "${last_dump}")"
 }
 
 # has SELECTOR...: whether the last UI dump has a matching view.
