@@ -185,6 +185,10 @@ scroll_up() {
 # toolbar shows it and from the app menu otherwise. Succeeds if the menu
 # shows the "Pin to toolbar" row.
 open_menu() {
+  if has "${menu_close}" && has "${pin_row}"; then
+    log "The extensions menu is already open"
+    return 0
+  fi
   if has "${puzzle}"; then
     log "Opening the extensions menu with the puzzle button"
     tap "${puzzle}" || return 1
@@ -214,11 +218,23 @@ open_menu() {
   has "${pin_row}"
 }
 
-# close_menu NAME: closes the extensions menu with its close button.
+# close_menu NAME: closes the extensions menu with its close button, after
+# closing a context menu that is open on top of it.
 close_menu() {
-  tap "${menu_close}" || log "The extensions menu is not open"
-  sleep 4
-  snap "$1"
+  local attempt
+  for attempt in 1 2 3; do
+    if has "id:menu_list"; then
+      log "Closing the context menu with Back"
+      adb shell input keyevent KEYCODE_BACK
+    elif has "${menu_close}"; then
+      tap "${menu_close}"
+    else
+      return 0
+    fi
+    sleep 4
+    snap "$1"
+  done
+  has "${menu_close}" && fail "the extensions menu did not close"
 }
 
 # switch_state: what the menu's "Pin to toolbar" switch shows in the last
@@ -353,16 +369,18 @@ pin_extension() {
   tap "id:extensions_menu_item_context_menu"
   sleep 3
   snap "extension-context-menu"
-  if has "text:Unpin"; then
+  # The context menu lists "Pin to toolbar" or "Unpin from toolbar"; it is
+  # the topmost window, so it comes before the extensions menu's own
+  # "Pin to toolbar" row in the dump.
+  if has "text:Unpin from toolbar"; then
     log "${store_name} is already pinned"
-    adb shell input keyevent KEYCODE_BACK
-    sleep 2
-    snap "extension-context-menu-closed"
-  elif tap "text:Pin"; then
+  elif has "id:menu_list" && tap "text:Pin to toolbar"; then
     sleep 4
     snap "extension-pinned"
+    [[ "${last_summary}" == *"${store_name} is pinned"* ]] ||
+      fail "${store_name} did not get pinned"
   else
-    fail "the menu of ${store_name} has no Pin item"
+    fail "the menu of ${store_name} has no Pin to toolbar item"
   fi
   close_menu "menu-pin-closed"
   if has "desc:${store_name}"; then
