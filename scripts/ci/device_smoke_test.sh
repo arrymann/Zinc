@@ -44,11 +44,11 @@ has() {
 
 # tap SELECTOR...: taps the first view of the last UI dump that matches.
 tap() {
-  local xy
-  xy="$(python3 -I "${ui_tool}" "${last_dump}" "$@")" || return 1
-  log "Tapping $1 (or a fallback) at ${xy}"
-  # shellcheck disable=SC2086 # "X Y" must split into two arguments.
-  adb shell input tap ${xy}
+  local found x y matched
+  found="$(python3 -I "${ui_tool}" "${last_dump}" "$@")" || return 1
+  read -r x y matched <<< "${found}"
+  log "Tapping ${matched} at ${x} ${y}"
+  adb shell input tap "${x}" "${y}"
 }
 
 # crashed: whether Zinc crashed since logcat was cleared.

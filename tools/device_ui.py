@@ -11,8 +11,8 @@ Usage: device_ui.py DUMP.xml SELECTOR [SELECTOR...]
 
 Each SELECTOR is `id:<resource-id>`, `text:<text>` or `desc:<content-desc>`
 (exact, case-sensitive matches). The selectors are tried in order and the
-first visible match wins. Prints "X Y" and exits 0, or exits 1 if nothing
-matches.
+first visible match wins. Prints "X Y SELECTOR" (the center of the view and
+the selector that matched) and exits 0, or exits 1 if nothing matches.
 
 --summary prints one line listing the texts, descriptions and short resource
 ids of the visible views, to show in a CI log what is on the screen.
@@ -81,7 +81,7 @@ def main(argv):
     for selector in argv[2:]:
         center = find(root, selector)
         if center:
-            print(*center)
+            print(*center, selector)
             return 0
     return 1
 
