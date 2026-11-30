@@ -297,7 +297,8 @@ serve_link_page() {
 
 # install_extension: installs the extension from the Web Store, reached
 # through a link the way people get there from search results. Succeeds when
-# the store page offers "Remove from Chrome".
+# the extensions menu lists the extension (the store page then offers
+# "Remove from Chrome", but the extension may open its own page on top).
 install_extension() {
   serve_link_page
   adb shell am start -a android.intent.action.VIEW \
@@ -324,15 +325,24 @@ install_extension() {
     return 1
   fi
   tap "text:Add extension"
-  if ! wait_for 90 "installing" "text:Remove from Chrome" \
-      "desc:Remove from Chrome"; then
-    fail "${store_name} did not install"
-    return 1
-  fi
-  log "OK: ${store_name} is installed"
+  local i
+  for i in 1 2 3 4; do
+    sleep 15
+    snap "installing-${i}"
+    crashed && return 1
+    if open_menu "installed-menu-${i}" && has "text:${store_name}"; then
+      log "OK: ${store_name} is installed"
+      close_menu "installed-menu-closed"
+      return 0
+    fi
+    close_menu "installed-menu-${i}-closed"
+  done
+  fail "${store_name} did not install"
+  return 1
 }
 
-# pin_extension: pins the extension with its menu in the extensions menu.
+# pin_extension: pins the extension with its menu in the extensions menu,
+# unless Chromium already pinned it when it was installed.
 pin_extension() {
   open_menu "menu-pin" || { fail "the extensions menu did not open"; return 1; }
   if ! has "text:${store_name}"; then
@@ -343,13 +353,23 @@ pin_extension() {
   tap "id:extensions_menu_item_context_menu"
   sleep 3
   snap "extension-context-menu"
-  if tap "text:Pin"; then
+  if has "text:Unpin"; then
+    log "${store_name} is already pinned"
+    adb shell input keyevent KEYCODE_BACK
+    sleep 2
+    snap "extension-context-menu-closed"
+  elif tap "text:Pin"; then
     sleep 4
     snap "extension-pinned"
   else
     fail "the menu of ${store_name} has no Pin item"
   fi
   close_menu "menu-pin-closed"
+  if has "desc:${store_name}"; then
+    log "The toolbar shows ${store_name}"
+  else
+    log "The toolbar has no room for ${store_name}"
+  fi
 }
 
 adb wait-for-device
