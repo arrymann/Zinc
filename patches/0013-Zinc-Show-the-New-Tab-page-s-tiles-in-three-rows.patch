@@ -1,0 +1,471 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Zinc Authors <zinc@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 15:41:11 +0000
+Subject: [PATCH 13/13] Zinc: Show the New Tab page's tiles in three rows
+
+On phones the most visited tiles were one row that scrolled sideways,
+with up to 8 tiles. Show them in a grid of 4 columns and up to 3 rows
+instead, with up to 12 tiles, or 11 and the "Add shortcut" button when
+it is shown. Tablets keep the row.
+
+MostVisitedTilesLayout measures and lays out its children as the grid
+(mirrored in RTL layouts), filling the width its HorizontalScrollView
+parent offers, so nothing scrolls. The divider between pinned and other
+tiles gets no room, since it only makes sense in a row.
+MostVisitedTilesMediator asks for 12 tiles and leaves a cell for "Add
+shortcut". Reordering pinned tiles by dragging works in two dimensions:
+TileMovement keeps the X and Y of each slot, and TileDragSession moves
+the dragged tile vertically too when the pinned tiles span rows, with
+no sideways auto-scroll. In a single row both behave as before.
+---
+ .../tile/MostVisitedTilesLayout.java          | 105 +++++++++++++++++-
+ .../tile/MostVisitedTilesMediator.java        |  21 +++-
+ .../tile/TileDragDelegateImpl.java            |   7 +-
+ .../suggestions/tile/TileDragSession.java     |  40 ++++++-
+ .../suggestions/tile/TileMovement.java        |  49 +++++++-
+ 5 files changed, 210 insertions(+), 12 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/MostVisitedTilesLayout.java b/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/MostVisitedTilesLayout.java
+index a2e0e82a..94fef891 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/MostVisitedTilesLayout.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/MostVisitedTilesLayout.java
+@@ -9,6 +9,7 @@ import android.content.res.Resources;
+ import android.graphics.Rect;
+ import android.util.AttributeSet;
+ import android.view.View;
++import android.view.ViewGroup;
+ import android.widget.HorizontalScrollView;
+ 
+ import androidx.annotation.Px;
+@@ -28,8 +29,17 @@ import org.chromium.ui.base.DeviceFormFactor;
+ /** The most visited tiles layout. */
+ @NullMarked
+ public class MostVisitedTilesLayout extends TilesLinearLayout {
++    /** Zinc: On phones the tiles form a grid of this many columns... */
++    public static final int GRID_COLUMNS = 4;
++
++    /** Zinc: ...and up to this many rows, instead of one row that scrolls sideways. */
++    public static final int GRID_ROWS = 3;
+ 
+     private final boolean mIsLff;
++    // Zinc: Whether the tiles form a grid (phones) rather than a row (tablets).
++    private final boolean mIsGrid;
++    private final @Px int mGridRowSpacing;
++    private int mGridRowHeight;
+     private final @Px int mTileViewWidth;
+     private final @Px int mIntervalPaddingsTablet;
+     private final @Px int mEdgePaddingsTablet;
+@@ -53,6 +63,13 @@ public class MostVisitedTilesLayout extends TilesLinearLayout {
+         mEdgePaddingsTablet =
+                 resources.getDimensionPixelSize(R.dimen.tile_view_padding_edge_tablet);
+         mTileViewDividerWidth = resources.getDimensionPixelSize(R.dimen.tile_view_divider_width);
++        mIsGrid = !mIsLff;
++        mGridRowSpacing = resources.getDimensionPixelSize(R.dimen.zinc_mvt_grid_row_spacing);
++    }
++
++    /** Zinc: Returns whether the tiles form a grid rather than a row that scrolls sideways. */
++    public boolean isGrid() {
++        return mIsGrid;
+     }
+ 
+     @Override
+@@ -178,12 +195,20 @@ public class MostVisitedTilesLayout extends TilesLinearLayout {
+         if (mIsLff) {
+             updateEdgeMarginLff(MeasureSpec.getSize(widthMeasureSpec));
+         }
++        if (mIsGrid) {
++            measureGrid(widthMeasureSpec, heightMeasureSpec);
++            return;
++        }
+         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+     }
+ 
+     @Override
+     public void onLayout(boolean changed, int left, int top, int right, int bottom) {
+-        super.onLayout(changed, left, top, right, bottom);
++        if (mIsGrid) {
++            layoutGrid(right - left);
++        } else {
++            super.onLayout(changed, left, top, right, bottom);
++        }
+         if (mTileToMoveInViewIdx != null) {
+             Integer scrollXPx = getScrollXToMakeTileVisible(mTileToMoveInViewIdx);
+             if (scrollXPx != null) {
+@@ -207,6 +232,84 @@ public class MostVisitedTilesLayout extends TilesLinearLayout {
+         return mDivider;
+     }
+ 
++    /** Zinc: Returns whether {@code child} takes a grid cell: tiles and UI Views, not dividers. */
++    private static boolean isGridCell(View child) {
++        return child.getVisibility() != GONE && !(child instanceof SuggestionsTileVerticalDivider);
++    }
++
++    /**
++     * Zinc: Measures the children as a grid of {@link #GRID_COLUMNS} equal columns and up to
++     * {@link #GRID_ROWS} rows, filling the available width. Dividers, which separate pinned and
++     * other tiles in a row, get no room in a grid.
++     */
++    private void measureGrid(int widthMeasureSpec, int heightMeasureSpec) {
++        // The parent HorizontalScrollView passes its own width as the size of an UNSPECIFIED spec.
++        int width = MeasureSpec.getSize(widthMeasureSpec);
++        int horizontalPadding = getPaddingLeft() + getPaddingRight();
++        int cellWidth =
++                width > horizontalPadding
++                        ? (width - horizontalPadding) / GRID_COLUMNS
++                        : mTileViewWidth;
++        int cellWidthSpec = MeasureSpec.makeMeasureSpec(cellWidth, MeasureSpec.EXACTLY);
++        int unspecifiedSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
++        int zeroSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY);
++        int cells = 0;
++        int rowHeight = 0;
++        for (int i = 0; i < getChildCount(); i++) {
++            View child = getChildAt(i);
++            if (!isGridCell(child) || cells >= GRID_COLUMNS * GRID_ROWS) {
++                child.measure(zeroSpec, zeroSpec);
++                continue;
++            }
++            ViewGroup.LayoutParams params = child.getLayoutParams();
++            int childWidthSpec =
++                    params.width > cellWidth
++                            ? cellWidthSpec
++                            : getChildMeasureSpec(cellWidthSpec, 0, params.width);
++            child.measure(childWidthSpec, getChildMeasureSpec(unspecifiedSpec, 0, params.height));
++            rowHeight = Math.max(rowHeight, child.getMeasuredHeight());
++            cells++;
++        }
++        mGridRowHeight = rowHeight;
++        int rows = (cells + GRID_COLUMNS - 1) / GRID_COLUMNS;
++        int height =
++                rows * rowHeight
++                        + Math.max(0, rows - 1) * mGridRowSpacing
++                        + getPaddingTop()
++                        + getPaddingBottom();
++        int measuredWidth =
++                width > horizontalPadding ? width : cellWidth * GRID_COLUMNS + horizontalPadding;
++        setMeasuredDimension(measuredWidth, resolveSize(height, heightMeasureSpec));
++    }
++
++    /** Zinc: Lays out the children measured by {@link #measureGrid}, centered in their cells. */
++    private void layoutGrid(int width) {
++        float cellWidth = (width - getPaddingLeft() - getPaddingRight()) / (float) GRID_COLUMNS;
++        boolean isRtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
++        int cells = 0;
++        for (int i = 0; i < getChildCount(); i++) {
++            View child = getChildAt(i);
++            if (!isGridCell(child) || cells >= GRID_COLUMNS * GRID_ROWS) {
++                child.layout(0, 0, 0, 0);
++                continue;
++            }
++            int column = cells % GRID_COLUMNS;
++            if (isRtl) column = GRID_COLUMNS - 1 - column;
++            int row = cells / GRID_COLUMNS;
++            int childWidth = child.getMeasuredWidth();
++            int childLeft =
++                    getPaddingLeft()
++                            + Math.round(cellWidth * column + (cellWidth - childWidth) / 2f);
++            int childTop = getPaddingTop() + row * (mGridRowHeight + mGridRowSpacing);
++            child.layout(
++                    childLeft,
++                    childTop,
++                    childLeft + childWidth,
++                    childTop + child.getMeasuredHeight());
++            cells++;
++        }
++    }
++
+     private @Nullable Integer getScrollXToMakeTileVisible(int tileIdx) {
+         if (tileIdx >= getTileCount()) {
+             return null;
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/MostVisitedTilesMediator.java b/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/MostVisitedTilesMediator.java
+index 422af2e5..05be9e72 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/MostVisitedTilesMediator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/MostVisitedTilesMediator.java
+@@ -140,7 +140,11 @@ public class MostVisitedTilesMediator implements TileGroup.Observer {
+                         new TileDragDelegateImpl(mMvTilesLayout),
+                         /* observer= */ this,
+                         offlinePageBridge);
+-        mTileGroup.startObserving(SuggestionsConfig.MAX_TILE_COUNT);
++        // Zinc: The grid on phones has room for 12 tiles; tablets keep Chromium's 8.
++        mTileGroup.startObserving(
++                mMvTilesLayout.isGrid()
++                        ? MostVisitedTilesLayout.GRID_COLUMNS * MostVisitedTilesLayout.GRID_ROWS
++                        : SuggestionsConfig.MAX_TILE_COUNT);
+     }
+ 
+     /* TileGroup.Observer implementation. */
+@@ -150,7 +154,8 @@ public class MostVisitedTilesMediator implements TileGroup.Observer {
+ 
+         List<Tile> tiles = mTileGroup.getTileSections().get(TileSectionType.PERSONALIZED);
+         assumeNonNull(tiles);
+-        mRenderer.renderTileSection(tiles, mMvTilesLayout, mTileGroup.getTileSetupDelegate());
++        mRenderer.renderTileSection(
++                fitTilesInGrid(tiles), mMvTilesLayout, mTileGroup.getTileSetupDelegate());
+         mTileGroup.notifyTilesRendered();
+         updateTilesView();
+ 
+@@ -332,6 +337,18 @@ public class MostVisitedTilesMediator implements TileGroup.Observer {
+         mModel.set(HORIZONTAL_INTERVAL_PADDINGS, mTileViewPortraitIntervalPadding);
+     }
+ 
++    /**
++     * Zinc: Returns the tiles that fit in the grid together with the "Add shortcut" button, which
++     * takes a cell when it is shown. Returns {@code tiles} itself when there is no grid.
++     */
++    private List<Tile> fitTilesInGrid(List<Tile> tiles) {
++        if (!mMvTilesLayout.isGrid()) return tiles;
++        int cells = MostVisitedTilesLayout.GRID_COLUMNS * MostVisitedTilesLayout.GRID_ROWS;
++        if (tiles.size() < cells) return tiles;
++        List<Tile> fitted = tiles.subList(0, cells);
++        return mRenderer.shouldShowAddNewButton(fitted) ? tiles.subList(0, cells - 1) : fitted;
++    }
++
+     private void maybeTriggerCustomizationIph(List<Tile> tiles) {
+         if (!ChromeFeatureList.sMostVisitedTilesCustomization.isEnabled()) return;
+ 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/TileDragDelegateImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/TileDragDelegateImpl.java
+index 971d8e49..6fd7f401 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/TileDragDelegateImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/TileDragDelegateImpl.java
+@@ -162,11 +162,11 @@ class TileDragDelegateImpl implements TileDragDelegate, TileDragSession.Delegate
+                     mPhase = DragPhase.DOMINATE;
+                     mTileDragSession.dominate();
+                 } else {
+-                    mTileDragSession.updateFromView(event.getX());
++                    mTileDragSession.updateFromView(event.getX(), event.getY());
+                 }
+             }
+             if (mPhase == DragPhase.DOMINATE) {
+-                mTileDragSession.updateFromView(event.getX());
++                mTileDragSession.updateFromView(event.getX(), event.getY());
+             }
+ 
+         } else if (event.getAction() == MotionEvent.ACTION_UP) {
+@@ -316,7 +316,8 @@ class TileDragDelegateImpl implements TileDragDelegate, TileDragSession.Delegate
+     public boolean isAutoScrollEnabled() {
+         // TODO(b/431765443): Return !DeviceInfo.isDesktop() if auto-scroll should be disabled on
+         // desktop Android browsers.
+-        return true;
++        // Zinc: A grid of tiles fits the screen, so there is nothing to scroll to.
++        return !mMvTilesLayout.isGrid();
+     }
+ 
+     @Override
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/TileDragSession.java b/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/TileDragSession.java
+index 123d4a3d..4bb9e111 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/TileDragSession.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/TileDragSession.java
+@@ -93,6 +93,7 @@ class TileDragSession implements TileDragAutoScroll.Delegate {
+     private final @Px float mStartX;
+     private final @Px float mStartY;
+     private final @Px float mAnchorX;
++    private final @Px float mAnchorY;
+ 
+     // Variables unneeded during PREPARE are initialized in start().
+     private @Nullable TileMovement mTileMovement;
+@@ -101,6 +102,10 @@ class TileDragSession implements TileDragAutoScroll.Delegate {
+     private int mToIndex;
+     private float mXLo;
+     private float mXHi;
++    // Zinc: Vertical room for the dragged tile, used when the draggable tiles span grid rows.
++    private boolean mMovesVertically;
++    private float mYLo;
++    private float mYHi;
+ 
+     /**
+      * @param delegate Data provider.
+@@ -121,8 +126,10 @@ class TileDragSession implements TileDragAutoScroll.Delegate {
+         mSavedFromZ = mFromView.getZ();
+         mTileWidth = mDelegate.getTileWidth();
+         mStartX = fixEventX(eventX);
+-        mStartY = eventY;
++        // Zinc: Relative to Inner like X, since in a grid the tile also moves vertically.
++        mStartY = fixEventY(eventY);
+         mAnchorX = mStartX - mFromView.getX();
++        mAnchorY = mStartY - mFromView.getY();
+     }
+ 
+     @Initializer
+@@ -137,6 +144,10 @@ class TileDragSession implements TileDragAutoScroll.Delegate {
+         float dragXMarginPx = DRAG_X_MARGIN_RATIO * mTileWidth;
+         mXLo = mTileMovement.getXLo() - dragXMarginPx;
+         mXHi = mTileMovement.getXHi() + dragXMarginPx;
++        // Zinc: In a grid, the same margin applies vertically, around the rows of draggable tiles.
++        mMovesVertically = mTileMovement.getYHi() > mTileMovement.getYLo();
++        mYLo = mTileMovement.getYLo() - dragXMarginPx;
++        mYHi = mTileMovement.getYHi() + dragXMarginPx;
+ 
+         if (mDelegate.isAutoScrollEnabled()) {
+             mAutoScroll =
+@@ -185,6 +196,20 @@ class TileDragSession implements TileDragAutoScroll.Delegate {
+         updateToIndexAndAnimate();
+     }
+ 
++    /**
++     * Zinc: Like {@link #updateFromView(float)}, and when the draggable tiles span several rows of
++     * a grid, also moves {@link mFromView} vertically.
++     *
++     * @param eventX The X coordinate of the ACTION_MOVE event on the "from" tile.
++     * @param eventY The Y coordinate of same.
++     */
++    public void updateFromView(float eventX, float eventY) {
++        if (mMovesVertically) {
++            mFromView.setY(MathUtils.clamp(fixEventY(eventY) - mAnchorY, mYLo, mYHi));
++        }
++        updateFromView(eventX);
++    }
++
+     /**
+      * Updates {@link mFromView} movement on ACTION_MOVE.
+      *
+@@ -210,7 +235,7 @@ class TileDragSession implements TileDragAutoScroll.Delegate {
+      */
+     public float getDragDisplacementSquared(float eventX, float eventY) {
+         float rawDx = fixEventX(eventX) - mStartX;
+-        float rawDy = eventY - mStartY;
++        float rawDy = fixEventY(eventY) - mStartY;
+         // Not using Math.hypot() since it may be slow.
+         return rawDx * rawDx + rawDy * rawDy;
+     }
+@@ -221,7 +246,11 @@ class TileDragSession implements TileDragAutoScroll.Delegate {
+ 
+         // Find the draggable tile that's closest to the "from" tile's current location.
+         // This is robust for LTR and RTL. Use linear search, which is fast enough.
+-        int newToIndex = mTileMovement.getIndexOfViewNearestTo(mFromView.getX());
++        int newToIndex =
++                mMovesVertically
++                        ? mTileMovement.getIndexOfViewNearestTo(
++                                mFromView.getX(), mFromView.getY())
++                        : mTileMovement.getIndexOfViewNearestTo(mFromView.getX());
+ 
+         // If {@link #mToIndex} changes: Shift non-"from" tiles towards the "from" tile.
+         if (mToIndex != newToIndex) {
+@@ -297,4 +326,9 @@ class TileDragSession implements TileDragAutoScroll.Delegate {
+     private float fixEventX(float eventX) {
+         return eventX + mFromView.getX();
+     }
++
++    /** Zinc: Like {@link #fixEventX}, for Y. */
++    private float fixEventY(float eventY) {
++        return eventY + mFromView.getY();
++    }
+ }
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/TileMovement.java b/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/TileMovement.java
+index a8d2a8f0..51c46e60 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/TileMovement.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/TileMovement.java
+@@ -11,6 +11,7 @@ import org.chromium.build.annotations.Nullable;
+ import org.chromium.components.browser_ui.widget.tile.TileView;
+ 
+ import java.util.ArrayList;
++import java.util.Collections;
+ import java.util.List;
+ 
+ /**
+@@ -24,6 +25,9 @@ public class TileMovement {
+ 
+     private final List<TileView> mTileViews;
+     private final List<Float> mOriginalX;
++    // Zinc: Y-coordinates, used when the tiles span several rows of a grid.
++    private final List<Float> mOriginalY;
++    private final boolean mSpansRows;
+     private final List<@Nullable ViewPropertyAnimator> mAnimators;
+     private boolean mIsActive;
+     private int mAnimateBarrier;
+@@ -36,12 +40,15 @@ public class TileMovement {
+         assert !tileViews.isEmpty();
+         mTileViews = tileViews;
+         mOriginalX = new ArrayList<>();
++        mOriginalY = new ArrayList<>();
+         mAnimators = new ArrayList<@Nullable ViewPropertyAnimator>();
+         for (TileView tileView : mTileViews) {
+             float x = tileView.getX();
+             mOriginalX.add(x);
++            mOriginalY.add(tileView.getY());
+             mAnimators.add(null);
+         }
++        mSpansRows = getYHi() > getYLo();
+         mIsActive = true;
+     }
+ 
+@@ -79,18 +86,49 @@ public class TileMovement {
+         return bestIndex;
+     }
+ 
++    /**
++     * Zinc: Like {@link #getIndexOfViewNearestTo(float)}, by distance in both dimensions, for
++     * tiles in a grid.
++     */
++    public int getIndexOfViewNearestTo(float x, float y) {
++        int n = mTileViews.size();
++        int bestIndex = 0;
++        float bestDist = Float.MAX_VALUE;
++        for (int i = 0; i < n; i++) {
++            float dx = mOriginalX.get(i) - x;
++            float dy = mOriginalY.get(i) - y;
++            float dist = dx * dx + dy * dy;
++            if (bestDist > dist) {
++                bestDist = dist;
++                bestIndex = i;
++            }
++        }
++        return bestIndex;
++    }
++
+     /**
+      * @return The minimum X-coordinate among managed tiles.
+      */
+     public float getXLo() {
+-        return Math.min(mOriginalX.get(0), mOriginalX.get(mOriginalX.size() - 1));
++        // Zinc: Look at all tiles, since in a grid the first and last are not the extremes.
++        return Collections.min(mOriginalX);
+     }
+ 
+     /**
+      * @return The maximum X-coordinate among managed tiles.
+      */
+     public float getXHi() {
+-        return Math.max(mOriginalX.get(0), mOriginalX.get(mOriginalX.size() - 1));
++        return Collections.max(mOriginalX);
++    }
++
++    /** Zinc: Returns the minimum Y-coordinate among managed tiles. */
++    public float getYLo() {
++        return Collections.min(mOriginalY);
++    }
++
++    /** Zinc: Returns the maximum Y-coordinate among managed tiles. */
++    public float getYHi() {
++        return Collections.max(mOriginalY);
+     }
+ 
+     /**
+@@ -102,6 +140,7 @@ public class TileMovement {
+     public void moveTile(int index, int newIndex, boolean isAnimated, @Nullable Runnable onEnd) {
+         TileView tileView = mTileViews.get(index);
+         float x = mOriginalX.get(newIndex);
++        float y = mOriginalY.get(newIndex);
+         ViewPropertyAnimator oldAnimator = mAnimators.get(index);
+         if (oldAnimator != null) {
+             oldAnimator.cancel();
+@@ -113,9 +152,12 @@ public class TileMovement {
+             if (onEnd != null) {
+                 animator.withEndAction(onEnd);
+             }
+-            animator.x(x).start();
++            animator.x(x);
++            if (mSpansRows) animator.y(y);
++            animator.start();
+         } else {
+             tileView.setX(x);
++            if (mSpansRows) tileView.setY(y);
+             if (onEnd != null) {
+                 onEnd.run();
+             }
+@@ -207,6 +249,7 @@ public class TileMovement {
+                 mAnimators.set(i, null);
+             }
+             mTileViews.get(i).setX(mOriginalX.get(i));
++            if (mSpansRows) mTileViews.get(i).setY(mOriginalY.get(i));
+         }
+     }
+ }

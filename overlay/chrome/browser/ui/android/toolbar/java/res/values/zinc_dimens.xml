@@ -12,4 +12,7 @@ found in the LICENSE file.
     <dimen name="zinc_preview_height">48dp</dimen>
     <dimen name="zinc_preview_address_box_height">36dp</dimen>
     <dimen name="zinc_preview_horizontal_padding">16dp</dimen>
+    <!-- Space between the rows of the New Tab page's most visited tiles grid
+         on phones (MostVisitedTilesLayout). -->
+    <dimen name="zinc_mvt_grid_row_spacing">8dp</dimen>
 </resources>

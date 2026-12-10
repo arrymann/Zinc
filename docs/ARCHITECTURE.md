@@ -162,6 +162,37 @@ empty family name, which Android's Skia font manager does not have, so badges
 fell back to a serif font; patch `0010` asks for `sans-serif`, the family of
 the system's default typeface.
 
+### Swiping to a new tab
+
+Swiping the toolbar sideways is upstream's `ToolbarSwipeLayout`, which slides
+to the neighboring tab once the swipe passes a commit distance (90 dp, or a
+third of the screen if less). On the last tab there is no next tab, so a swipe
+towards it (to the left; to the right in RTL layouts) only bounced back. Patch
+`0012` remembers in `swipeStarted()` that the swipe goes from the last tab
+towards the next one; if it passes the commit distance, `swipeFinished()`
+bounces back quickly (at most 150 ms) and `doneHiding()` posts a call to the
+new-tab opener that `LayoutManagerChrome` sets, which commits pending tab
+closures and opens a New Tab page in the current tab model, as the app menu's
+*New tab* does. A cancelled swipe opens nothing.
+
+## The New Tab page
+
+Upstream's most visited tiles (`MostVisitedTilesLayout`, a `LinearLayout` in a
+`HorizontalScrollView`) are one row of up to 8 tiles that scrolls sideways.
+Patch `0013` turns them into a grid on phones (tablets keep the row):
+
+- `MostVisitedTilesLayout` measures and lays out its children itself, as 4
+  equal columns and up to 3 rows filling the width its scroll view offers, so
+  nothing scrolls (`zinc_mvt_grid_row_spacing` between rows; columns mirrored
+  in RTL). The divider between pinned and other tiles gets no room in a grid.
+- `MostVisitedTilesMediator` asks for 12 tiles instead of 8 and renders 11 when
+  the *Add shortcut* button is shown, so everything fits in 12 cells.
+- Reordering pinned tiles by dragging works across rows: `TileMovement` keeps
+  the X and Y of every slot and finds the nearest slot in two dimensions, and
+  `TileDragSession` also moves the dragged tile vertically when the pinned
+  tiles span rows. Sideways auto-scroll is off in the grid. In a single row
+  both behave exactly as upstream.
+
 ## Google accounts
 
 Signing in to the browser needs the Google accounts on the device, which

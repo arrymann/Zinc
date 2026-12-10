@@ -69,6 +69,11 @@ The patches:
 10. **Extension badges in the system font** instead of a serif font.
 11. **"Pin to toolbar" in the extensions menu**: only the row changes the
     setting and the switch just shows it, as in later Chromium.
+12. **Swipe to a new tab**: swiping left on the address bar of the last tab
+    opens a new tab (swiping sideways elsewhere switches tabs, as before).
+13. **Three rows of shortcuts on the New Tab page**: the most visited tiles
+    form a grid of up to 3 rows of 4 on phones, instead of one row that
+    scrolls sideways.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the pieces fit
 together.
@@ -109,6 +114,14 @@ Full instructions, build variants, signing and how to change Zinc are in
 Long-pressing a toolbar button shows its name; some buttons have shortcuts:
 Back and Forward show the navigation history, Reload does a hard reload,
 Home opens the homepage in a new tab, and the tab switcher shows its tab menu.
+
+**Switch tabs**: swipe sideways on the address bar to go to the previous or
+next tab. On the last tab, swiping left opens a new tab (in Incognito, a new
+Incognito tab).
+
+**New Tab page shortcuts**: up to 12 most visited sites and pinned shortcuts
+in 3 rows of 4 (11 and *Add shortcut* while you can still pin more). Long-press
+a shortcut to pin, edit or remove it; drag pinned shortcuts to reorder them.
 
 **Install extensions**: open the [Chrome Web Store](https://chromewebstore.google.com)
 (also from the extensions menu: *Open Chrome Web Store* or *Discover more
