@@ -2,21 +2,29 @@
 # Copyright 2026 The Zinc Authors
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
-"""Finds a view in a `uiautomator dump` and prints the center of its bounds.
-
-Used by scripts/ci/device_smoke_test.sh to drive Zinc on an emulator.
+"""Finds views in a `uiautomator dump`, for scripts/ci/device_smoke_test.sh.
 
 Usage: device_ui.py DUMP.xml SELECTOR [SELECTOR...]
+       device_ui.py --bounds DUMP.xml SELECTOR [SELECTOR...]
+       device_ui.py --attr ATTRIBUTE DUMP.xml SELECTOR [SELECTOR...]
+       device_ui.py --grid DUMP.xml SELECTOR
        device_ui.py --summary DUMP.xml
 
 Each SELECTOR is `id:<name>`, `text:<text>` or `desc:<content-desc>` (exact,
 case-sensitive matches; a text or description also matches its first line,
-such as "Dark Reader" for a toolbar icon described as "Dark Reader\nHas access
+such as "Dark Reader" for a toolbar icon described as "Dark Reader\\nHas access
 to this site"). `id:` compares only the name after "id/", because the
 package part of a resource id depends on how the APK was built. The selectors
-are tried in order and the first visible match wins. Prints "X Y SELECTOR"
-(the center of the view and the selector that matched) and exits 0, or exits 1
-if nothing matches.
+are tried in order and the first visible match wins.
+
+By default, prints "X Y SELECTOR" (the center of the view and the selector
+that matched). --bounds prints "LEFT TOP RIGHT BOTTOM" instead, and --attr
+the value of an attribute such as content-desc, on one line. These exit 1 if
+nothing matches.
+
+--grid looks at all visible matches, groups them into rows by their top edge,
+and prints "cells=N rows=R per_row=A,B,... names=X|Y|..." (names are the
+texts or descriptions of the matches, in order).
 
 --summary prints one line listing the texts, descriptions and short resource
 ids of the visible views (switches with their state, e.g. "#name[on]"), to
@@ -33,20 +41,38 @@ _ATTRS = {'id': 'resource-id', 'text': 'text', 'desc': 'content-desc'}
 _SYSTEM_UI = 'com.android.systemui'
 _WEB_VIEW = 'android.webkit.WebView'
 _WEB_ITEMS = 30
+# Views whose top edges differ by at most this many pixels are in one row.
+_ROW_TOLERANCE_PX = 8
 
 
 def _short_id(resource_id):
     return resource_id.rpartition('/')[2]
 
 
-def _center(node):
+def _bounds(node):
+    """Returns (left, top, right, bottom) of a visible node, else None."""
     match = _BOUNDS.fullmatch(node.get('bounds', ''))
     if not match:
         return None
     x1, y1, x2, y2 = (int(v) for v in match.groups())
     if x2 <= x1 or y2 <= y1:
         return None
+    return x1, y1, x2, y2
+
+
+def _center(node):
+    bounds = _bounds(node)
+    if not bounds:
+        return None
+    x1, y1, x2, y2 = bounds
     return (x1 + x2) // 2, (y1 + y2) // 2
+
+
+def _parse_selector(selector):
+    kind, _, value = selector.partition(':')
+    if kind not in _ATTRS:
+        raise ValueError(f'unknown selector {selector!r}')
+    return kind, value
 
 
 def _matches(node, kind, value):
@@ -57,22 +83,46 @@ def _matches(node, kind, value):
     return actual == value or actual.split('\n', 1)[0] == value
 
 
-def find(root, selector):
-    kind, _, value = selector.partition(':')
-    if kind not in _ATTRS:
-        raise ValueError(f'unknown selector {selector!r}')
-    for node in root.iter('node'):
-        if _matches(node, kind, value):
-            center = _center(node)
-            if center:
-                return center
+def find_node(root, selectors):
+    """Returns (node, selector) for the first visible match, else None."""
+    for selector in selectors:
+        kind, value = _parse_selector(selector)
+        for node in root.iter('node'):
+            if _matches(node, kind, value) and _bounds(node):
+                return node, selector
     return None
+
+
+def _one_line(value):
+    return ' '.join((value or '').split())
+
+
+def grid(root, selector):
+    """Describes how the visible matches of `selector` fall into rows."""
+    kind, value = _parse_selector(selector)
+    cells = []
+    for node in root.iter('node'):
+        bounds = _bounds(node)
+        if bounds and _matches(node, kind, value):
+            name = _one_line(node.get('text')) or _one_line(node.get('content-desc'))
+            cells.append((bounds[1], bounds[0], name))
+    cells.sort()
+    rows = []
+    for top, left, name in cells:
+        if rows and top - rows[-1][0] <= _ROW_TOLERANCE_PX:
+            rows[-1][1].append((left, name))
+        else:
+            rows.append((top, [(left, name)]))
+    names = [name for _, row in rows for _, name in sorted(row)]
+    per_row = ','.join(str(len(row)) for _, row in rows)
+    return (f'cells={len(cells)} rows={len(rows)} per_row={per_row or 0} '
+            f'names={"|".join(names)}')
 
 
 def _describe(node):
     items = []
     for attr, prefix in (('text', ''), ('content-desc', 'desc:')):
-        value = ' '.join((node.get(attr) or '').split())
+        value = _one_line(node.get(attr))
         if value:
             items.append(prefix + value[:40])
     resource_id = node.get('resource-id') or ''
@@ -97,7 +147,7 @@ def summary(root):
             if child.tag != 'node':
                 visit(child, in_web)
                 continue
-            if child.get('package') != _SYSTEM_UI and _center(child):
+            if child.get('package') != _SYSTEM_UI and _bounds(child):
                 (web_items if in_web else app_items).extend(_describe(child))
             visit(child, in_web or child.get('class') == _WEB_VIEW)
 
@@ -112,30 +162,49 @@ def summary(root):
 
 
 def main(argv):
-    if len(argv) == 3 and argv[1] == '--summary':
+    args = argv[1:]
+    if len(args) == 2 and args[0] == '--summary':
         try:
-            print(summary(ET.parse(argv[2]).getroot()))
+            print(summary(ET.parse(args[1]).getroot()))
         except (OSError, ET.ParseError) as e:
             print(f'(no UI dump: {e})')
         return 0
-    if len(argv) < 3:
+
+    mode = 'center'
+    attribute = None
+    if args and args[0] in ('--bounds', '--grid'):
+        mode = args.pop(0)[2:]
+    elif args and args[0] == '--attr' and len(args) > 1:
+        mode = 'attr'
+        args.pop(0)
+        attribute = args.pop(0)
+    if len(args) < 2 or (mode == 'grid' and len(args) != 2):
         print(__doc__, file=sys.stderr)
         return 2
+    dump, selectors = args[0], args[1:]
     try:
-        root = ET.parse(argv[1]).getroot()
+        root = ET.parse(dump).getroot()
     except (OSError, ET.ParseError) as e:
-        print(f'cannot read {argv[1]}: {e}', file=sys.stderr)
+        print(f'cannot read {dump}: {e}', file=sys.stderr)
         return 1
-    for selector in argv[2:]:
-        try:
-            center = find(root, selector)
-        except ValueError as e:
-            print(e, file=sys.stderr)
-            return 2
-        if center:
-            print(*center, selector)
+    try:
+        if mode == 'grid':
+            print(grid(root, selectors[0]))
             return 0
-    return 1
+        found = find_node(root, selectors)
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 2
+    if not found:
+        return 1
+    node, selector = found
+    if mode == 'bounds':
+        print(*_bounds(node))
+    elif mode == 'attr':
+        print(_one_line(node.get(attribute)))
+    else:
+        print(*_center(node), selector)
+    return 0
 
 
 if __name__ == '__main__':

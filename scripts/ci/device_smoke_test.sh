@@ -13,7 +13,11 @@
 #    itself and back on with the row, off and closing the menu, on again
 #    with the menu opened from the app menu, and off and on in quick
 #    succession, checking after each step that Zinc is still running, what
-#    the switch shows, and whether the toolbar shows the puzzle button.
+#    the switch shows, and whether the toolbar shows the puzzle button;
+# 4. opens a page in a new last tab and swipes left on its address bar, which
+#    must open a new tab, then right and left again, which must only switch
+#    between the two tabs;
+# 5. checks that the New Tab page's shortcuts form rows of 4, at most 3.
 #
 # The extensions menu is opened with the puzzle button when the toolbar has
 # room for it, and from the app menu otherwise. Saves a screenshot and a UI
@@ -392,10 +396,107 @@ pin_extension() {
   fi
 }
 
+# tab_count: prints the number of tabs, from the description of the tab
+# switcher button ("See 3 tabs").
+tab_count() {
+  python3 -I "${ui_tool}" --attr content-desc "${last_dump}" \
+    "id:zinc_button_tab_switcher" "id:tab_switcher_button" |
+    grep -oE '[0-9]+' | head -n 1
+}
+
+# wait_for_tabs COUNT NAME: takes a snapshot every 5 seconds until there are
+# COUNT tabs, for up to 30 seconds.
+wait_for_tabs() {
+  local i
+  for i in 1 2 3 4 5 6; do
+    sleep 5
+    snap "$2-${i}"
+    [[ "$(tab_count)" == "$1" ]] && return 0
+    crashed && return 1
+  done
+  return 1
+}
+
+# swipe_toolbar left|right NAME: swipes sideways across the address bar, or
+# across the middle of the toolbar on the New Tab page, which hides the
+# address bar, and takes a snapshot.
+swipe_toolbar() {
+  local bounds x1 y1 x2 y2 y from to
+  if bounds="$(python3 -I "${ui_tool}" --bounds "${last_dump}" "id:location_bar")"; then
+    read -r x1 y1 x2 y2 <<< "${bounds}"
+    from=$((x1 + (x2 - x1) * 9 / 10))
+    to=$((x1 + (x2 - x1) / 10))
+  elif bounds="$(python3 -I "${ui_tool}" --bounds "${last_dump}" "id:toolbar")"; then
+    read -r x1 y1 x2 y2 <<< "${bounds}"
+    from=$((x1 + (x2 - x1) * 55 / 100))
+    to=$((x1 + (x2 - x1) * 15 / 100))
+  else
+    fail "no toolbar to swipe on"
+    return 1
+  fi
+  if [[ "$1" == right ]]; then
+    local swap="${from}"
+    from="${to}"
+    to="${swap}"
+  fi
+  y=$(((y1 + y2) / 2))
+  log "Swiping $1 on the toolbar from ${from} to ${to} at ${y}"
+  adb shell input swipe "${from}" "${y}" "${to}" "${y}" 300
+  sleep 4
+  snap "$2"
+}
+
+# show_tiles NAME: scrolls the New Tab page so that its shortcuts are in view,
+# and takes a snapshot.
+show_tiles() {
+  local bounds x1 y1 x2 y2 x target
+  if bounds="$(python3 -I "${ui_tool}" --bounds "${last_dump}" \
+      "id:mv_tiles_container" "id:mv_tiles_layout")"; then
+    read -r x1 y1 x2 y2 <<< "${bounds}"
+    target=$((screen_height / 6))
+    if ((y1 > target + 40)); then
+      x=$(((x1 + x2) / 2))
+      log "Scrolling the shortcuts up from ${y1} to ${target}"
+      adb shell input swipe "${x}" "$((y1 - 10))" "${x}" "${target}" 800
+      sleep 2
+    fi
+  fi
+  snap "$1"
+}
+
+# check_tile_grid: checks that the New Tab page's shortcuts form rows of 4,
+# at most 3, as many as they need, and do not scroll sideways (Chromium's
+# single row does: its scroll view is then "scrollable" for accessibility).
+check_tile_grid() {
+  local result cells rows per_row widest needed scrollable
+  result="$(python3 -I "${ui_tool}" --grid "${last_dump}" "id:tile_view_title")"
+  scrollable="$(python3 -I "${ui_tool}" --attr scrollable "${last_dump}" \
+    "id:mv_tiles_container")"
+  log "Shortcuts: ${result} (scrollable: ${scrollable:-?})"
+  if [[ "${scrollable}" == true ]]; then
+    fail "the shortcuts scroll sideways instead of forming a grid"
+  fi
+  cells="$(sed -E 's/.*cells=([0-9]+).*/\1/' <<< "${result}")"
+  rows="$(sed -E 's/.*rows=([0-9]+).*/\1/' <<< "${result}")"
+  per_row="$(sed -E 's/.*per_row=([0-9,]+).*/\1/' <<< "${result}")"
+  widest="$(tr ',' '\n' <<< "${per_row}" | sort -n | tail -n 1)"
+  needed=$(((cells + 3) / 4))
+  if ((cells == 0)); then
+    fail "the New Tab page shows no shortcuts"
+  elif ((widest > 4 || rows > 3 || rows != needed)); then
+    fail "the shortcuts should form rows of 4, at most 3, not ${per_row}"
+  else
+    log "OK: ${cells} shortcuts in ${rows} row(s): ${per_row}"
+  fi
+}
+
 adb wait-for-device
 log "Device ABIs: $(adb shell getprop ro.product.cpu.abilist)"
 log "Display: $(adb shell wm size | tr -d '\r' | tail -n 1)," \
   "$(adb shell wm density | tr -d '\r' | tail -n 1)"
+screen_height="$(adb shell wm size | tr -d '\r' | tail -n 1 |
+  grep -oE '[0-9]+x[0-9]+' | cut -d x -f 2)"
+screen_height="${screen_height:-1920}"
 
 apk="$(ls "${apk_dir}"/*.apk | head -n 1)"
 log "Installing ${apk}"
@@ -510,5 +611,52 @@ log "The switch went from ${before} to ${pinned} after two quick taps"
 close_menu "closed-4"
 check "closing the menu" || finish
 expect_puzzle "with Pin to toolbar ${pinned}"
+
+log "== Swiping left on the address bar of the last tab"
+tabs="$(tab_count)"
+log "Opening ${test_url}?last-tab in a new tab, after ${tabs:-?} tabs"
+adb shell am start -a android.intent.action.VIEW -d "${test_url}?last-tab" \
+  -p "${pkg}" > /dev/null
+if [[ -z "${tabs}" ]] || ! wait_for_tabs "$((tabs + 1))" "last-tab"; then
+  fail "could not open a page in a new last tab"
+  finish
+fi
+tabs="$(tab_count)"
+swipe_toolbar left "swiped-left-on-last-tab"
+check "swiping left on the last tab" || finish
+if [[ "$(tab_count)" == "$((tabs + 1))" ]] && has "id:ntp_content" "id:search_box"; then
+  log "OK: the swipe opened a new tab with the New Tab page"
+else
+  fail "swiping left on the last tab should open a new tab," \
+    "${tabs} -> $(tab_count) tabs"
+fi
+tabs="$(tab_count)"
+
+log "== Swiping right and left again only switches tabs"
+swipe_toolbar right "swiped-right"
+check "swiping right" || finish
+if [[ "$(tab_count)" == "${tabs}" ]] && ! has "id:ntp_content"; then
+  log "OK: swiping right went back to the page"
+else
+  fail "swiping right should go back to the page, with ${tabs} tabs," \
+    "not $(tab_count)"
+fi
+swipe_toolbar left "swiped-left-again"
+check "swiping left again" || finish
+if [[ "$(tab_count)" == "${tabs}" ]] && has "id:ntp_content" "id:search_box"; then
+  log "OK: swiping left went to the New Tab page again, without a new tab"
+else
+  fail "swiping left should go to the New Tab page, with ${tabs} tabs," \
+    "not $(tab_count)"
+fi
+
+log "== New Tab page shortcuts"
+if wait_for 30 "ntp-shortcuts" "id:tile_view_title"; then
+  show_tiles "ntp-shortcuts-shown"
+  check_tile_grid
+else
+  fail "the New Tab page shows no shortcuts"
+fi
+check "showing the New Tab page shortcuts" || finish
 
 finish
