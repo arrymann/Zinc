@@ -16,7 +16,8 @@
 #    the switch shows, and whether the toolbar shows the puzzle button;
 # 4. opens a page in a new last tab and swipes left on its address bar, which
 #    must open a new tab, then right and left again, which must only switch
-#    between the two tabs;
+#    between the two tabs (answering "No thanks" first to the New Tab page's
+#    sheet about customizing it, whose scrim takes the swipes);
 # 5. checks that the New Tab page's shortcuts form rows of 4, at most 3.
 #
 # The extensions menu is opened with the puzzle button when the toolbar has
@@ -417,11 +418,51 @@ wait_for_tabs() {
   return 1
 }
 
+# url_text: prints the address bar's text.
+url_text() {
+  python3 -I "${ui_tool}" --attr text "${last_dump}" "id:url_bar"
+}
+
+# dismiss_ntp_tip NAME: answers "No thanks" to the "Now you can customize your
+# homepage" sheet that Chromium shows on a later New Tab page, whose scrim
+# takes the touches meant for the toolbar, and takes a snapshot.
+dismiss_ntp_tip() {
+  has "id:theme_tip_title" || return 0
+  tap "id:cancel_button" "text:No thanks" || return 0
+  sleep 3
+  snap "$1"
+}
+
+# diagnose_swipe: logs, once, what decides whether a toolbar swipe reaches
+# Zinc and starts a swipe: the navigation mode (with gesture navigation, the
+# launcher takes sideways swipes along the bottom of the screen), the
+# keyboard, the toolbar's views and the launcher's last input consumers.
+diagnosed=no
+diagnose_swipe() {
+  [[ "${diagnosed}" == no ]] || return 0
+  diagnosed=yes
+  log "Diagnostics for the toolbar swipe:"
+  log "Navigation mode: $(adb shell settings get secure navigation_mode | tr -d '\r')"
+  adb shell dumpsys input_method | grep -E "mInputShown|mImeWindowVis" | head -n 3
+  adb shell dumpsys activity top |
+    grep -E "app:id/(control_container|toolbar_container|toolbar|location_bar|url_bar|toolbar_buttons)([} ]|$)" |
+    sed -E 's/^ +//' | cut -c1-180 | head -n 12
+  local tis
+  tis="$(adb shell dumpsys activity services |
+    grep -oE '[A-Za-z0-9_.]+/[A-Za-z0-9_.]*TouchInteractionService' | head -n 1)"
+  if [[ -n "${tis}" ]]; then
+    log "The launcher's input consumers (${tis}):"
+    adb shell dumpsys activity service "${tis}" |
+      grep -iE "consumer|pilfer|quick ?switch" | cut -c1-180 | tail -n 15
+  fi
+}
+
 # swipe_toolbar left|right NAME: swipes sideways across the address bar, or
 # across the middle of the toolbar on the New Tab page, which hides the
 # address bar, and takes a snapshot.
 swipe_toolbar() {
   local bounds x1 y1 x2 y2 y from to
+  dismiss_ntp_tip "$2-tip-dismissed"
   if bounds="$(python3 -I "${ui_tool}" --bounds "${last_dump}" "id:location_bar")"; then
     read -r x1 y1 x2 y2 <<< "${bounds}"
     from=$((x1 + (x2 - x1) * 9 / 10))
@@ -497,6 +538,28 @@ log "Display: $(adb shell wm size | tr -d '\r' | tail -n 1)," \
 screen_height="$(adb shell wm size | tr -d '\r' | tail -n 1 |
   grep -oE '[0-9]+x[0-9]+' | cut -d x -f 2)"
 screen_height="${screen_height:-1920}"
+
+# With gesture navigation, the launcher takes swipes that start in a strip
+# along the bottom of the screen, such as sideways ones to switch apps, and
+# the navigation bar keeps apps' controls out of that strip. The emulator's
+# default screen has hardware keys instead of a navigation bar, which puts
+# Zinc's toolbar in the strip, so use 3-button navigation there, like phones
+# with hardware keys.
+nav_bar=no
+windows="$(adb shell dumpsys window windows)"
+if grep -qE "Window\{[0-9a-f]+ u0 NavigationBar" <<< "${windows}"; then
+  nav_bar=yes
+fi
+nav_mode="$(adb shell settings get secure navigation_mode | tr -d '\r')"
+log "Navigation bar: ${nav_bar}; navigation mode: ${nav_mode}" \
+  "(0: 3-button, 2: gestures)"
+if [[ "${nav_bar}" == no && "${nav_mode}" != 0 ]]; then
+  log "Switching to 3-button navigation"
+  adb shell cmd overlay enable-exclusive --category \
+    com.android.internal.systemui.navbar.threebutton
+  sleep 5
+  log "Navigation mode: $(adb shell settings get secure navigation_mode | tr -d '\r')"
+fi
 
 apk="$(ls "${apk_dir}"/*.apk | head -n 1)"
 log "Installing ${apk}"
@@ -629,17 +692,20 @@ if [[ "$(tab_count)" == "$((tabs + 1))" ]] && has "id:ntp_content" "id:search_bo
 else
   fail "swiping left on the last tab should open a new tab," \
     "${tabs} -> $(tab_count) tabs"
+  diagnose_swipe
 fi
 tabs="$(tab_count)"
 
 log "== Swiping right and left again only switches tabs"
 swipe_toolbar right "swiped-right"
 check "swiping right" || finish
-if [[ "$(tab_count)" == "${tabs}" ]] && ! has "id:ntp_content"; then
+if [[ "$(tab_count)" == "${tabs}" ]] && ! has "id:ntp_content" &&
+    [[ "$(url_text)" == *last-tab* ]]; then
   log "OK: swiping right went back to the page"
 else
   fail "swiping right should go back to the page, with ${tabs} tabs," \
-    "not $(tab_count)"
+    "not $(tab_count), at '$(url_text)'"
+  diagnose_swipe
 fi
 swipe_toolbar left "swiped-left-again"
 check "swiping left again" || finish
@@ -648,9 +714,11 @@ if [[ "$(tab_count)" == "${tabs}" ]] && has "id:ntp_content" "id:search_box"; th
 else
   fail "swiping left should go to the New Tab page, with ${tabs} tabs," \
     "not $(tab_count)"
+  diagnose_swipe
 fi
 
 log "== New Tab page shortcuts"
+dismiss_ntp_tip "ntp-tip-dismissed"
 if wait_for 30 "ntp-shortcuts" "id:tile_view_title"; then
   show_tiles "ntp-shortcuts-shown"
   check_tile_grid
