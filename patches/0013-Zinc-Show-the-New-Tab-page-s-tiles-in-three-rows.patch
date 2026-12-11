@@ -12,19 +12,59 @@ MostVisitedTilesLayout measures and lays out its children as the grid
 (mirrored in RTL layouts), filling the width its HorizontalScrollView
 parent offers, so nothing scrolls. The divider between pinned and other
 tiles gets no room, since it only makes sense in a row.
-MostVisitedTilesMediator asks for 12 tiles and leaves a cell for "Add
-shortcut". Reordering pinned tiles by dragging works in two dimensions:
+MostVisitedTilesMediator asks for SuggestionsConfig.MAX_GRID_TILE_COUNT
+(12) tiles and leaves a cell for "Add shortcut", and
+MostVisitedSitesBridge's assertion allows that many: the C++ side takes
+any number, and UMA counts tile indexes past its limit in an overflow
+bucket. Reordering pinned tiles by dragging works in two dimensions:
 TileMovement keeps the X and Y of each slot, and TileDragSession moves
 the dragged tile vertically too when the pinned tiles span rows, with
 no sideways auto-scroll. In a single row both behave as before.
 ---
+ .../suggestions/SuggestionsConfig.java        |   8 ++
+ .../mostvisited/MostVisitedSitesBridge.java   |   5 +-
  .../tile/MostVisitedTilesLayout.java          | 105 +++++++++++++++++-
  .../tile/MostVisitedTilesMediator.java        |  21 +++-
  .../tile/TileDragDelegateImpl.java            |   7 +-
  .../suggestions/tile/TileDragSession.java     |  40 ++++++-
  .../suggestions/tile/TileMovement.java        |  49 +++++++-
- 5 files changed, 210 insertions(+), 12 deletions(-)
+ 7 files changed, 222 insertions(+), 13 deletions(-)
 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/suggestions/SuggestionsConfig.java b/chrome/android/java/src/org/chromium/chrome/browser/suggestions/SuggestionsConfig.java
+index 568d3309..6c809aef 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/suggestions/SuggestionsConfig.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/suggestions/SuggestionsConfig.java
+@@ -28,6 +28,14 @@ public final class SuggestionsConfig {
+      */
+     public static final int MAX_TILE_COUNT = 8;
+ 
++    /**
++     * Zinc: Maximum number of tiles in the grid that phones show instead of a row: up to {@code
++     * MostVisitedTilesLayout.GRID_ROWS} rows of {@code MostVisitedTilesLayout.GRID_COLUMNS}. The
++     * C++ backend takes any number, and UMA counts tile indexes past its limit in an overflow
++     * bucket.
++     */
++    public static final int MAX_GRID_TILE_COUNT = 12;
++
+     /** Maximum number of custom tiles supported. In C++ backend this is `kMaxNumCustomLinks`. */
+     public static final int MAX_NUM_CUSTOM_LINKS = 8;
+ 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/suggestions/mostvisited/MostVisitedSitesBridge.java b/chrome/android/java/src/org/chromium/chrome/browser/suggestions/mostvisited/MostVisitedSitesBridge.java
+index 9c87dce6..aaffc6b7 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/suggestions/mostvisited/MostVisitedSitesBridge.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/suggestions/mostvisited/MostVisitedSitesBridge.java
+@@ -93,7 +93,10 @@ public class MostVisitedSitesBridge implements MostVisitedSites {
+ 
+     @Override
+     public void setObserver(Observer observer, int numSites) {
+-        assert numSites <= SuggestionsConfig.MAX_TILE_COUNT;
++        // Zinc: Phones ask for enough tiles to fill their grid.
++        assert numSites
++                <= Math.max(
++                        SuggestionsConfig.MAX_TILE_COUNT, SuggestionsConfig.MAX_GRID_TILE_COUNT);
+         mWrappedObserver = observer;
+ 
+         MostVisitedSitesBridgeJni.get().setObserver(mNativeMostVisitedSitesBridge, this, numSites);
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/MostVisitedTilesLayout.java b/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/MostVisitedTilesLayout.java
 index a2e0e82a..94fef891 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/MostVisitedTilesLayout.java
@@ -177,7 +217,7 @@ index a2e0e82a..94fef891 100644
          if (tileIdx >= getTileCount()) {
              return null;
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/MostVisitedTilesMediator.java b/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/MostVisitedTilesMediator.java
-index 422af2e5..05be9e72 100644
+index 422af2e5..093c1122 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/MostVisitedTilesMediator.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/suggestions/tile/MostVisitedTilesMediator.java
 @@ -140,7 +140,11 @@ public class MostVisitedTilesMediator implements TileGroup.Observer {
@@ -188,7 +228,7 @@ index 422af2e5..05be9e72 100644
 +        // Zinc: The grid on phones has room for 12 tiles; tablets keep Chromium's 8.
 +        mTileGroup.startObserving(
 +                mMvTilesLayout.isGrid()
-+                        ? MostVisitedTilesLayout.GRID_COLUMNS * MostVisitedTilesLayout.GRID_ROWS
++                        ? SuggestionsConfig.MAX_GRID_TILE_COUNT
 +                        : SuggestionsConfig.MAX_TILE_COUNT);
      }
  

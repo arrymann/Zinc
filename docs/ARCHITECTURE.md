@@ -185,8 +185,16 @@ Patch `0013` turns them into a grid on phones (tablets keep the row):
   equal columns and up to 3 rows filling the width its scroll view offers, so
   nothing scrolls (`zinc_mvt_grid_row_spacing` between rows; columns mirrored
   in RTL). The divider between pinned and other tiles gets no room in a grid.
-- `MostVisitedTilesMediator` asks for 12 tiles instead of 8 and renders 11 when
+- `MostVisitedTilesMediator` asks for 12 tiles
+  (`SuggestionsConfig.MAX_GRID_TILE_COUNT`) instead of 8 and renders 11 when
   the *Add shortcut* button is shown, so everything fits in 12 cells.
+  `MostVisitedSitesBridge.setObserver()` asserted at most 8, and the CI builds
+  are not official builds, so their Java assertions are on: the patch lets the
+  assertion allow 12. Natively only DCHECKs look at the count, and UMA counts
+  tile indexes past its limit of 10 in an overflow bucket. `MostVisitedSites`
+  puts pinned shortcuts first and fills up to the count with sites from
+  history (at most 10, `kTopSitesNumber`) and, while history is short,
+  popular sites.
 - Reordering pinned tiles by dragging works across rows: `TileMovement` keeps
   the X and Y of every slot and finds the nearest slot in two dimensions, and
   `TileDragSession` also moves the dragged tile vertically when the pinned
