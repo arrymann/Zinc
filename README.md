@@ -156,9 +156,11 @@ What has been verified:
 - On Android emulators with 411dp, 360dp and 320dp wide screens (the *Device
   test* workflow, on the x86-64 build): the first run; following a link to
   the Chrome Web Store opens its desktop page with *Add to Chrome*;
-  installing an extension from it; and switching the extensions menu's *Pin
+  installing an extension from it; switching the extensions menu's *Pin
   to toolbar* off and on (with the switch, with the row, from the app menu,
-  and twice in quick succession) without a crash.
+  and twice in quick succession) without a crash; swiping left on the
+  address bar of the last tab opens a new tab, and swiping sideways then only
+  switches tabs; and the New Tab page's shortcuts form rows of 4, at most 3.
 
 Testing on devices has only just started, so please report problems. Known
 gaps:

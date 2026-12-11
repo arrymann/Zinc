@@ -7,8 +7,11 @@
 # zinc-apk-x64): Chromium's arm64 libraries crash at start-up under the
 # emulator's ARM translation. The test runs on three screen widths: 411dp
 # (Pixel 6), 360dp (Nexus 5) and 320dp (the emulator's default screen, where
-# the toolbar has no room for the puzzle button). Screenshots, UI dumps and
-# logcat are uploaded as the "device-test-<width>" artifacts.
+# the toolbar has no room for the puzzle button; it has hardware keys instead
+# of a navigation bar, so the test switches it to 3-button navigation, as
+# gesture navigation would take sideways swipes on the toolbar there).
+# Screenshots, UI dumps and logcat are uploaded as the "device-test-<width>"
+# artifacts.
 
 name: Device test
 

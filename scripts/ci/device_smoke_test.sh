@@ -342,10 +342,26 @@ install_extension() {
     return 1
   fi
   log "OK: the Web Store offers Add to Chrome after a link"
-  tap "text:Add to Chrome" "desc:Add to Chrome"
-  if ! wait_for 30 "install-dialog" "text:Add extension"; then
+  # Tap Add to Chrome where a fresh snapshot shows it, and again if the
+  # install dialog does not come: a page that is still loading can move the
+  # button between the snapshot and the tap.
+  local tries taps=0
+  for tries in 1 2 3; do
+    sleep 3
+    snap "store-ready-${tries}"
+    has "text:Add extension" && break
+    tap "text:Add to Chrome" "desc:Add to Chrome" || break
+    taps=$((taps + 1))
+    wait_for 15 "install-dialog-${tries}" "text:Add extension" && break
+    crashed && break
+    log "No install dialog yet after tapping Add to Chrome (try ${tries} of 3)"
+  done
+  if ! has "text:Add extension"; then
     fail "Add to Chrome did not show the install dialog"
     return 1
+  fi
+  if ((taps > 1)); then
+    log "Note: the install dialog came after ${taps} taps on Add to Chrome"
   fi
   tap "text:Add extension"
   local i

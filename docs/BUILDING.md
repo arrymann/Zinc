@@ -152,8 +152,12 @@ follows a link to an extension's Chrome Web Store page, installs and pins the
 extension, switches the extensions menu's *Pin to toolbar* off and on in
 several ways, swipes on the address bar of the last tab (which must open a
 new tab) and checks that the New Tab page's shortcuts form rows of 4, at most
-3 (`scripts/ci/device_smoke_test.sh`). It uploads screenshots, UI
-dumps and logcat, and prints Java crash stack traces with readable names.
+3 (`scripts/ci/device_smoke_test.sh`). The 320dp screen has hardware keys
+instead of a navigation bar, which puts the toolbar in the strip along the
+bottom of the screen where gesture navigation's launcher takes sideways
+swipes, so the test switches it to 3-button navigation first. It uploads
+screenshots, UI dumps and logcat, and prints Java crash stack traces with
+readable names.
 Start it with the ID of the *Build APK* run (the number at the end of the
 run's address). It needs the x64 build: Chromium's arm64 libraries crash at
 start-up under the emulator's ARM translation.
