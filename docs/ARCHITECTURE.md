@@ -165,15 +165,24 @@ the system's default typeface.
 ### Swiping to a new tab
 
 Swiping the toolbar sideways is upstream's `ToolbarSwipeLayout`, which slides
-to the neighboring tab once the swipe passes a commit distance (90 dp, or a
-third of the screen if less). On the last tab there is no next tab, so a swipe
-towards it (to the left; to the right in RTL layouts) only bounced back. Patch
-`0012` remembers in `swipeStarted()` that the swipe goes from the last tab
-towards the next one; if it passes the commit distance, `swipeFinished()`
-bounces back quickly (at most 150 ms) and `doneHiding()` posts a call to the
-new-tab opener that `LayoutManagerChrome` sets, which commits pending tab
-closures and opens a New Tab page in the current tab model, as the app menu's
-*New tab* does. A cancelled swipe opens nothing.
+the neighboring tab in once the swipe passes a commit distance (90 dp, or a
+third of the screen if less) and slides it back out otherwise. On the last tab
+there is no next tab, so a swipe towards it (to the left; to the right in RTL
+layouts) only bounced back. Patch `0012` makes `prepareSwipeTabAnimation()`
+put a stand-in for a new tab where the next tab would be: a `LayoutTab`
+without a tab id, which the scene layer draws without content, so the
+layout's background shows through it (`getBackgroundColor()` returns the New
+Tab page's while there is a stand-in), under the current tab's toolbar
+without its address, which is how the toolbar of any tab that slides in is
+drawn. The stand-in slides like a tab. If the swipe commits to it, it slides
+all the way in, and `doneHiding()` calls the new-tab opener that
+`LayoutManagerChrome` sets before the regular layout comes back. The opener
+commits pending tab closures and opens a New Tab page in the current tab
+model, as the app menu's *New tab* does, with `LayoutManagerChrome`'s
+animations off for the call so that upstream's new tab animation does not
+play after the slide. The tab is created and selected synchronously, so the
+regular layout shows it right away; if none opens (the activity is
+finishing), the tab the swipe started from shows again.
 
 ## The New Tab page
 
@@ -200,6 +209,39 @@ Patch `0013` turns them into a grid on phones (tablets keep the row):
   `TileDragSession` also moves the dragged tile vertically when the pinned
   tiles span rows. Sideways auto-scroll is off in the grid. In a single row
   both behave exactly as upstream.
+
+### The address bar on the New Tab page
+
+Upstream moves the phone toolbar to the top whenever a New Tab page shows:
+`ToolbarManager` tells `ToolbarPositionController` that a New Tab page with
+its fake search box is showing, the controller then puts the controls at the
+top, and the page's search box stands in for the location bar until the page
+scrolls it under the toolbar (`NewTabPage.isLocationBarShownInNtp()`). Patch
+`0014` does this only when the address bar is set to show at the top, or its
+position cannot be changed (tablets, cars), as
+`ToolbarPositionController.shouldShowToolbarOnTopOnNtp()` tells:
+
+- `ToolbarManager` reports the New Tab page with the fake search box only
+  then, and `ToolbarPositionController.shouldShowToolbarOnTop(tab)`, which
+  the tab switching animations use, agrees.
+- Otherwise `NewTabPage` keeps its URL focus animations disabled
+  (`NewTabPageCoordinator.setUrlFocusAnimationsDisabled()`), the state
+  upstream uses while a page loads from the New Tab page: the search box does
+  not merge into the toolbar, `isLocationBarShownInNtp()` is false, and the
+  toolbar shows its location bar in the New Tab page's colors
+  (`VisualState.NEW_TAB_SEARCH_ENGINE_NO_LOGO`). Tapping the search box
+  focuses the omnibox, which moves to the top while focused, as on any page.
+- When the user moves the address bar, `ToolbarPositionController` calls
+  `ToolbarManager` back after it forgets the cached setting and before the
+  toolbar moves, so a New Tab page that is showing switches at once.
+- A New Tab page with a custom background image draws under the status bar
+  (`TopInsetCoordinator`), and the toolbar at the top then takes the status
+  bar's height as top padding. `ToolbarPositionController` remembers what
+  `TopInsetCoordinator` asks for and applies it only while the toolbar is at
+  the top, again on every move. `NewTabPage.useLightIconTint()`, which makes
+  the toolbar icons white over the image, is true only while the toolbar is
+  at the top, drawn over the image; moving the address bar while the page
+  shows refreshes the tint through `NtpThemeStateProvider`.
 
 ## Google accounts
 

@@ -1,0 +1,256 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Zinc Authors <zinc@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 15:54:21 +0000
+Subject: [PATCH 14/14] Zinc: Keep the address bar at the bottom on the New Tab
+ page
+
+Upstream moves the toolbar to the top on the New Tab page, where the
+page's search box stands in for the location bar until the page scrolls
+it under the toolbar. With the address bar at the bottom, Zinc's
+default, the address bar jumped to the top on every new tab.
+
+Keep the toolbar where the user put it on the New Tab page too:
+
+- ToolbarPositionController.shouldShowToolbarOnTopOnNtp() tells whether
+  the toolbar goes to the top on the New Tab page: only when the address
+  bar is set to show at the top, or when its position can't be changed
+  (tablets, cars). ToolbarManager reports a New Tab page with the search
+  box standing in for the location bar only then, and
+  shouldShowToolbarOnTop(tab), which the tab switching animations use,
+  agrees.
+- Otherwise the New Tab page keeps its URL focus animations disabled.
+  Upstream uses this state while a page loads from the New Tab page: the
+  search box stays in the page instead of merging into the toolbar, and
+  the toolbar shows its location bar with the New Tab page's colors.
+  Tapping the search box focuses the omnibox, which moves to the top
+  while focused, as on any other page.
+- When the user moves the address bar while a New Tab page shows, the
+  page and the toolbar switch at once.
+- A New Tab page with a custom background image draws under the status
+  bar, and the toolbar at the top takes the status bar's height as top
+  padding. The toolbar now takes it only while it is at the top, and its
+  icons take the light tint for the image only while it is drawn over
+  the image.
+---
+ .../chrome/browser/ntp/NewTabPage.java        | 14 ++++-
+ .../browser/toolbar/ToolbarManager.java       | 26 ++++++++-
+ .../toolbar/ToolbarPositionController.java    | 56 ++++++++++++++++++-
+ 3 files changed, 91 insertions(+), 5 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
+index ce184206..c71e73ad 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
+@@ -91,6 +91,7 @@ import org.chromium.chrome.browser.tab.TabSelectionType;
+ import org.chromium.chrome.browser.tab_ui.InvalidationAwareThumbnailProvider;
+ import org.chromium.chrome.browser.tabmodel.TabModelSelector;
+ import org.chromium.chrome.browser.tasks.HomeSurfaceTracker;
++import org.chromium.chrome.browser.toolbar.ToolbarPositionController;
+ import org.chromium.chrome.browser.toolbar.top.Toolbar;
+ import org.chromium.chrome.browser.ui.bottombar.BottomBarConfigUtils;
+ import org.chromium.chrome.browser.ui.edge_to_edge.EdgeToEdgeController;
+@@ -617,6 +618,9 @@ public class NewTabPage
+ 
+         updateNtpScrollListener(true);
+ 
++        // Zinc: Keep the search box in the page while the address bar stays at the bottom.
++        setUrlFocusAnimationsDisabled(false);
++
+         recordFcpOnFirstDraw();
+         TraceEvent.end(TAG);
+     }
+@@ -909,7 +913,11 @@ public class NewTabPage
+      * @param disable Whether to disable the animations.
+      */
+     public void setUrlFocusAnimationsDisabled(boolean disable) {
+-        mNewTabPageCoordinator.setUrlFocusAnimationsDisabled(disable);
++        // Zinc: The search box turns into the address bar at the top only while the address bar
++        // shows at the top. While it stays at the bottom, the search box stays in the page, and
++        // the address bar shows the New Tab page like any other page.
++        mNewTabPageCoordinator.setUrlFocusAnimationsDisabled(
++                disable || !ToolbarPositionController.shouldShowToolbarOnTopOnNtp(mContext));
+     }
+ 
+     private boolean isInSingleUrlBarMode() {
+@@ -1179,7 +1187,9 @@ public class NewTabPage
+ 
+     @Override
+     public boolean useLightIconTint() {
+-        return mUseLightIconTint;
++        // Zinc: Only a toolbar at the top is drawn over the background image. At the bottom, the
++        // toolbar keeps its own background, so its icons keep their usual tint.
++        return mUseLightIconTint && ToolbarPositionController.shouldShowToolbarOnTopOnNtp(mContext);
+     }
+ 
+     @Override
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
+index a2969292..c5d55d33 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
+@@ -131,6 +131,7 @@ import org.chromium.chrome.browser.multiwindow.MultiWindowUtils;
+ import org.chromium.chrome.browser.ntp.IncognitoNewTabPage;
+ import org.chromium.chrome.browser.ntp.NewTabPage;
+ import org.chromium.chrome.browser.ntp.NewTabPageUma;
++import org.chromium.chrome.browser.ntp_customization.theme.NtpThemeStateProvider;
+ import org.chromium.chrome.browser.offlinepages.OfflinePageTabData;
+ import org.chromium.chrome.browser.omaha.UpdateMenuItemHelper;
+ import org.chromium.chrome.browser.omnibox.LocationBar;
+@@ -2135,6 +2136,9 @@ public class ToolbarManager
+                                 .getSupplierForKeyboardInset(),
+                         this::getProgressBarTopAnchorId,
+                         mWindowAndroid);
++        // Zinc: The address bar may stay at the bottom on the New Tab page, so moving it changes
++        // how a showing New Tab page works.
++        mToolbarPositionController.setOnPositionPrefChanged(this::onToolbarPositionPrefChanged);
+         // Drive the customization-path progress bar anchor update reactively through the
+         // TopControlsStacker (via ToolbarProgressBarLayer) rather than manual calls.
+         mToolbarProgressBarLayer.setCustomizationAnchorUpdater(
+@@ -3723,6 +3727,22 @@ public class ToolbarManager
+         checkIfNtpLoaded();
+     }
+ 
++    /**
++     * Zinc: Called when the user moves the address bar. A showing New Tab page then switches
++     * between the search box standing in for the address bar at the top, and the address bar
++     * staying at the bottom, the same way it does when the user navigates back to it.
++     */
++    private void onToolbarPositionPrefChanged() {
++        NewTabPage ntp = getNewTabPageForCurrentTab();
++        if (ntp == null || !UrlUtilities.isNtpUrl(mLocationBarModel.getCurrentGurl())) return;
++
++        ntp.setUrlFocusAnimationsDisabled(false);
++        onTabOrModelChanged();
++        // The toolbar's icons take a light tint for a background image only while the toolbar is
++        // drawn over it, at the top. Have the toolbar's theme colors read the page's tint again.
++        NtpThemeStateProvider.getInstance().notifyCustomBackgroundChanged();
++    }
++
+     private void maybeShowBottomToolbarIph() {
+         if (!ToolbarPositionController.isToolbarPositionCustomizationEnabled(
+                         mActivity, mIsCustomTab)
+@@ -3746,7 +3766,11 @@ public class ToolbarManager
+     private void checkIfNtpShowingWithNoPendingLoad() {
+         boolean isNtpUrl = UrlUtilities.isNtpUrl(mLocationBarModel.getCurrentGurl());
+         if (isNtpUrl && getNewTabPageForCurrentTab() != null) {
+-            mIsNtpWithFakeboxShowingSupplier.set(NewTabPage.isInSingleUrlBarMode(mIsTablet));
++            // Zinc: The search box stands in for the address bar only while the address bar shows
++            // at the top. Otherwise the address bar stays at the bottom of the New Tab page.
++            mIsNtpWithFakeboxShowingSupplier.set(
++                    NewTabPage.isInSingleUrlBarMode(mIsTablet)
++                            && ToolbarPositionController.shouldShowToolbarOnTopOnNtp(mActivity));
+         } else {
+             mIsNtpWithFakeboxShowingSupplier.set(false);
+             maybeShowBottomToolbarIph();
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarPositionController.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarPositionController.java
+index a066a05c..f304f8a2 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarPositionController.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarPositionController.java
+@@ -181,6 +181,15 @@ public class ToolbarPositionController implements OnSharedPreferenceChangeListen
+ 
+     private int mAndroidControlsHidingToken = TokenHolder.INVALID_TOKEN;
+ 
++    // Zinc: Run when the user moves the address bar, before the toolbar moves.
++    private @Nullable Runnable mOnPositionPrefChanged;
++
++    // Zinc: The top inset that the TopInsetProvider last asked the toolbar to take, for a New Tab
++    // page that draws under the status bar. The toolbar takes it only while it is at the top, as
++    // the toolbar may now stay at the bottom on the New Tab page.
++    private int mRequestedTopInset;
++    private boolean mRequestedConsumeTopInset;
++
+     /**
+      * @param browserControlsSizer {@link BrowserControlsSizer}, used to manipulate position of the
+      *     browser controls and relative heights of the top and bottom controls.
+@@ -450,7 +459,7 @@ public class ToolbarPositionController implements OnSharedPreferenceChangeListen
+ 
+         // Set up observer to handle edge-to-edge changes.
+         mIsNtpCustomizationV2Enabled = NtpCustomizationUtils.isNtpThemeCustomizationEnabled();
+-        mTopInsetProviderObserver = this::onToEdgeChange;
++        mTopInsetProviderObserver = this::onTopInsetRequested;
+         mTopInsetProvider.addObserver(mTopInsetProviderObserver);
+ 
+         updateCurrentPosition();
+@@ -519,10 +528,19 @@ public class ToolbarPositionController implements OnSharedPreferenceChangeListen
+             // Re-set placement to retrieve it from prefs upon next access.
+             sToolbarShouldShowOnTop = null;
+             recordPrefChange(isToolbarConfiguredToShowOnTop());
++            if (mOnPositionPrefChanged != null) mOnPositionPrefChanged.run();
+             updateCurrentPosition(/* prefStateChanged= */ true);
+         }
+     }
+ 
++    /**
++     * Zinc: Sets what to run when the user moves the address bar, once {@link
++     * #shouldShowToolbarOnTopOnNtp} reflects the change and before the toolbar moves.
++     */
++    public void setOnPositionPrefChanged(@Nullable Runnable onPositionPrefChanged) {
++        mOnPositionPrefChanged = onPositionPrefChanged;
++    }
++
+     /** Returns true if toolbar is user-configured to show on top. */
+     private static boolean isToolbarConfiguredToShowOnTop() {
+         if (sToolbarShouldShowOnTop == null) {
+@@ -578,6 +596,11 @@ public class ToolbarPositionController implements OnSharedPreferenceChangeListen
+         int newTopHeight;
+         int controlContainerHeight = mControlContainer.getToolbarHeight();
+         mCurrentPosition.set(newControlsPosition);
++        // Zinc: The toolbar takes the requested top inset at the top, and drops it at the bottom.
++        onToEdgeChange(
++                mRequestedTopInset,
++                mRequestedConsumeTopInset && newControlsPosition == ControlsPosition.TOP,
++                LayoutType.BROWSING);
+ 
+         if (mEnableLogs) {
+             Log.i(TAG, "Set a new control position: %d.", newControlsPosition);
+@@ -794,6 +817,19 @@ public class ToolbarPositionController implements OnSharedPreferenceChangeListen
+         return allowToolbarPositioningInResizeMode && isKeyboardInResizeMode;
+     }
+ 
++    /**
++     * Zinc: Returns whether the toolbar goes to the top of the screen on the New Tab page, where
++     * the page's search box then stands in for the toolbar's location bar. Upstream always moves
++     * it there. Zinc does only when the toolbar is at the top anyway, and otherwise keeps the
++     * toolbar, with its location bar, at the bottom of the New Tab page as on any other page.
++     *
++     * @param context The context of the activity that shows the New Tab page.
++     */
++    public static boolean shouldShowToolbarOnTopOnNtp(Context context) {
++        return !isToolbarPositionCustomizationEnabled(context, /* isCustomTab= */ false)
++                || isToolbarConfiguredToShowOnTop();
++    }
++
+     /** Returns whether the toolbar will be shown on top for the supplied tab. */
+     public static boolean shouldShowToolbarOnTop(@Nullable Tab tab) {
+         // TODO(https://g-issues.chromium.org/issues/420271795): consider fakebox presence here.
+@@ -801,7 +837,9 @@ public class ToolbarPositionController implements OnSharedPreferenceChangeListen
+                 (tab != null)
+                         && (tab.getUrl() != null)
+                         && UrlUtilities.isNtpUrl(tab.getUrl())
+-                        && !tab.isIncognitoBranded();
++                        && !tab.isIncognitoBranded()
++                        // Zinc: The toolbar may stay at the bottom on the New Tab page.
++                        && shouldShowToolbarOnTopOnNtp(tab.getContext());
+ 
+         return calculateStateTransition(
+                         /* prefStateChanged= */ false,
+@@ -835,6 +873,20 @@ public class ToolbarPositionController implements OnSharedPreferenceChangeListen
+                 ControlsPosition.NUM_ENTRIES);
+     }
+ 
++    /**
++     * Zinc: Called by the TopInsetProvider. Remembers the request, and lets the toolbar take the
++     * top inset only while it is at the top. See {@link #onToEdgeChange}.
++     */
++    private void onTopInsetRequested(
++            int systemTopInset, boolean consumeTopInset, @LayoutType int layoutType) {
++        mRequestedTopInset = systemTopInset;
++        mRequestedConsumeTopInset = consumeTopInset;
++        onToEdgeChange(
++                systemTopInset,
++                consumeTopInset && mCurrentPosition.get() == ControlsPosition.TOP,
++                layoutType);
++    }
++
+     /**
+      * Called when the toolbar's embedder surface layout changes between edge-to-edge and standard.
+      *

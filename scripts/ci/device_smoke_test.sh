@@ -18,7 +18,9 @@
 #    must open a new tab, then right and left again, which must only switch
 #    between the two tabs (answering "No thanks" first to the New Tab page's
 #    sheet about customizing it, whose scrim takes the swipes);
-# 5. checks that the New Tab page's shortcuts form rows of 4, at most 3.
+# 5. checks that the New Tab page keeps the address bar at the bottom, along
+#    with the page's own search box;
+# 6. checks that the New Tab page's shortcuts form rows of 4, at most 3.
 #
 # The extensions menu is opened with the puzzle button when the toolbar has
 # room for it, and from the app menu otherwise. Saves a screenshot and a UI
@@ -474,8 +476,9 @@ diagnose_swipe() {
 }
 
 # swipe_toolbar left|right NAME: swipes sideways across the address bar, or
-# across the middle of the toolbar on the New Tab page, which hides the
-# address bar, and takes a snapshot.
+# across the middle of the toolbar if it shows no address bar (as on the New
+# Tab page with the address bar at the top, where the page's search box
+# stands in for it), and takes a snapshot.
 swipe_toolbar() {
   local bounds x1 y1 x2 y2 y from to
   dismiss_ntp_tip "$2-tip-dismissed"
@@ -501,6 +504,34 @@ swipe_toolbar() {
   adb shell input swipe "${from}" "${y}" "${to}" "${y}" 300
   sleep 4
   snap "$2"
+}
+
+# check_ntp_address_bar NAME: checks that the New Tab page of the last
+# snapshot shows the address bar at the bottom of the screen, as on any other
+# page, rather than at the top, and still shows the page's own search box.
+# Answers the New Tab page's sheet about customizing it first, which then
+# takes the snapshot NAME.
+check_ntp_address_bar() {
+  local bounds x1 y1 x2 y2
+  dismiss_ntp_tip "$1"
+  if ! bounds="$(python3 -I "${ui_tool}" --bounds "${last_dump}" \
+      "id:location_bar")" || ! has "id:url_bar"; then
+    fail "the New Tab page should show the address bar at the bottom," \
+      "but shows none"
+    return 1
+  fi
+  read -r x1 y1 x2 y2 <<< "${bounds}"
+  if ((y1 < screen_height / 2)); then
+    fail "the New Tab page should show the address bar at the bottom of the" \
+      "${screen_height}-pixel screen, not at ${y1}-${y2}"
+    return 1
+  fi
+  if ! has "id:search_box"; then
+    fail "the New Tab page should still show its search box"
+    return 1
+  fi
+  log "OK: the New Tab page shows the address bar at the bottom, at" \
+    "${y1}-${y2} of ${screen_height}, and its search box"
 }
 
 # show_tiles NAME: scrolls the New Tab page so that its shortcuts are in view,
@@ -705,6 +736,8 @@ swipe_toolbar left "swiped-left-on-last-tab"
 check "swiping left on the last tab" || finish
 if [[ "$(tab_count)" == "$((tabs + 1))" ]] && has "id:ntp_content" "id:search_box"; then
   log "OK: the swipe opened a new tab with the New Tab page"
+  log "== The address bar on the New Tab page"
+  check_ntp_address_bar "new-tab-tip-dismissed"
 else
   fail "swiping left on the last tab should open a new tab," \
     "${tabs} -> $(tab_count) tabs"
@@ -727,6 +760,7 @@ swipe_toolbar left "swiped-left-again"
 check "swiping left again" || finish
 if [[ "$(tab_count)" == "${tabs}" ]] && has "id:ntp_content" "id:search_box"; then
   log "OK: swiping left went to the New Tab page again, without a new tab"
+  check_ntp_address_bar "ntp-again-tip-dismissed"
 else
   fail "swiping left should go to the New Tab page, with ${tabs} tabs," \
     "not $(tab_count)"

@@ -4,8 +4,8 @@ Zinc is an Android browser built on Chromium that runs **Chrome desktop
 extensions** from the Chrome Web Store, with a phone toolbar designed around
 them:
 
-- **The address bar sits at the bottom** by default (it can still be moved to
-  the top in Settings > Address bar).
+- **The address bar sits at the bottom** by default, on the New Tab page too
+  (it can still be moved to the top in Settings > Address bar).
 - **Up to 4 fully customizable buttons** share the bar with the address box.
   You choose how many there are, which side of the address box each one is on,
   and the function each one performs.
@@ -70,10 +70,15 @@ The patches:
 11. **"Pin to toolbar" in the extensions menu**: only the row changes the
     setting and the switch just shows it, as in later Chromium.
 12. **Swipe to a new tab**: swiping left on the address bar of the last tab
-    opens a new tab (swiping sideways elsewhere switches tabs, as before).
+    slides in a new tab from the right, the way swiping switches tabs
+    (swiping sideways elsewhere switches tabs, as before).
 13. **Three rows of shortcuts on the New Tab page**: the most visited tiles
     form a grid of up to 3 rows of 4 on phones, instead of one row that
     scrolls sideways.
+14. **Address bar at the bottom on the New Tab page**: upstream moves the
+    address bar to the top on the New Tab page, where the page's search box
+    stands in for it. Zinc keeps it at the bottom, as on every other page,
+    unless you put it at the top; the search box stays in the page.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the pieces fit
 together.
@@ -116,8 +121,8 @@ Back and Forward show the navigation history, Reload does a hard reload,
 Home opens the homepage in a new tab, and the tab switcher shows its tab menu.
 
 **Switch tabs**: swipe sideways on the address bar to go to the previous or
-next tab. On the last tab, swiping left opens a new tab (in Incognito, a new
-Incognito tab).
+next tab. On the last tab, swiping left slides in a new tab (in Incognito, a
+new Incognito tab); if you let go early, it slides back out, as a tab would.
 
 **New Tab page shortcuts**: up to 12 most visited sites and pinned shortcuts
 in 3 rows of 4 (11 and *Add shortcut* while you can still pin more). Long-press

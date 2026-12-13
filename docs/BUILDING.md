@@ -151,8 +151,9 @@ The *Device test* workflow installs such an APK on Android emulators with
 follows a link to an extension's Chrome Web Store page, installs and pins the
 extension, switches the extensions menu's *Pin to toolbar* off and on in
 several ways, swipes on the address bar of the last tab (which must open a
-new tab) and checks that the New Tab page's shortcuts form rows of 4, at most
-3 (`scripts/ci/device_smoke_test.sh`). The 320dp screen has hardware keys
+new tab), and checks that the New Tab page keeps the address bar at the
+bottom and that its shortcuts form rows of 4, at most 3
+(`scripts/ci/device_smoke_test.sh`). The 320dp screen has hardware keys
 instead of a navigation bar, which puts the toolbar in the strip along the
 bottom of the screen where gesture navigation's launcher takes sideways
 swipes, so the test switches it to 3-button navigation first. It uploads
