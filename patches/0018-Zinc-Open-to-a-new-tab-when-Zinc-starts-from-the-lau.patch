@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Zinc Authors <zinc@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 21:04:59 +0000
+Subject: [PATCH 18/19] Zinc: Open to a new tab when Zinc starts from the
+ launcher
+
+Settings > Performance > Open to a new tab (off by default): when the
+tabbed activity is created from a launcher intent, show a New Tab page
+instead of restoring and loading the last active tab, so Zinc does not
+reload a possibly heavy page every time it starts.
+
+This reuses upstream's "NTP as home surface" startup path, which Chrome
+takes after four hours away: the last active tab's NTP is reused if it
+is one, otherwise a new NTP is created that links to the last tab, and
+the other tabs are restored as usual. Unlike the return time, the option
+is not checked when the activity resumes, so switching back to Zinc
+keeps the current tab.
+---
+ .../chrome/browser/ChromeTabbedActivity.java    | 12 +++++++++++-
+ .../browser/tasks/ReturnToChromeUtil.java       | 17 +++++++++++++++++
+ 2 files changed, 28 insertions(+), 1 deletion(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+index 10fca9f8..15df2cea 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -2565,7 +2565,9 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+                 // If the home surface should be shown on startup, check if the active tab restored
+                 // from disk is an NTP that can be reused for Start.
+                 Callback<String> onStandardActiveIndexRead = null;
+-                shouldShowNtpAsHomeSurfaceAtStartup = shouldShowNtpHomeSurfaceOnStartup();
++                shouldShowNtpAsHomeSurfaceAtStartup =
++                        shouldShowNtpHomeSurfaceOnStartup()
++                                || shouldShowNtpAtColdStartupForZinc();
+                 mHomeSurfaceTracker = new HomeSurfaceTracker();
+                 if (shouldShowNtpAsHomeSurfaceAtStartup) {
+                     onStandardActiveIndexRead =
+@@ -5908,6 +5910,14 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+         return (ChromeNextTabPolicySupplier) mNextTabPolicySupplier;
+     }
+ 
++    /** Zinc: returns whether Settings > Performance > "Open to a new tab" applies to this start. */
++    private boolean shouldShowNtpAtColdStartupForZinc() {
++        if (mTabModelSelector.isIncognitoSelected()) return false;
++
++        return ReturnToChromeUtil.shouldShowNtpAtColdStartupForZinc(
++                getIntent(), getSavedInstanceState(), getPersistentInstanceState());
++    }
++
+     /** Returns whether to show a NTP as the home surface at startup on tablet in regular mode. */
+     private boolean shouldShowNtpHomeSurfaceOnStartup() {
+         if (mTabModelSelector.isIncognitoSelected()) return false;
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tasks/ReturnToChromeUtil.java b/chrome/android/java/src/org/chromium/chrome/browser/tasks/ReturnToChromeUtil.java
+index 990367c2..e2411746 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tasks/ReturnToChromeUtil.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tasks/ReturnToChromeUtil.java
+@@ -38,6 +38,7 @@ import org.chromium.chrome.browser.tabmodel.TabModelUtils;
+ import org.chromium.chrome.browser.ui.native_page.NativePage;
+ import org.chromium.chrome.browser.url_constants.UrlConstantResolver;
+ import org.chromium.chrome.browser.url_constants.UrlConstantResolverFactory;
++import org.chromium.chrome.browser.zinc.ZincPerformancePrefs;
+ import org.chromium.components.cached_flags.IntCachedFeatureParam;
+ import org.chromium.components.embedder_support.util.UrlUtilities;
+ import org.chromium.content_public.browser.LoadUrlParams;
+@@ -146,6 +147,22 @@ public final class ReturnToChromeUtil {
+                         Math.max(lastBackgroundTimeMs, lastVisibleTimeMs));
+     }
+ 
++    /**
++     * Zinc: returns whether Settings > Performance > "Open to a new tab" applies to this start of
++     * the tabbed activity, which then shows a NTP instead of loading the last active Tab. Like the
++     * return time above, it only applies when Zinc is opened from the launcher; unlike it, it is
++     * not checked when the activity resumes, so switching back to Zinc keeps the current Tab.
++     */
++    public static boolean shouldShowNtpAtColdStartupForZinc(
++            Intent intent,
++            @Nullable Bundle bundle,
++            @Nullable PersistableBundle persistableBundle) {
++        if (!ZincPerformancePrefs.isOpenToNewTabEnabled()) return false;
++        if (DeviceInfo.isDesktop()) return false;
++        if (isFromRecreate(bundle) || isFromUpdate(persistableBundle)) return false;
++        return IntentUtils.isMainIntentFromLauncher(intent);
++    }
++
+     /** Returns whether a recreate was happened. */
+     private static boolean isFromRecreate(@Nullable Bundle bundle) {
+         if (bundle == null) return false;

@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Copyright 2026 The Zinc Authors
+Use of this source code is governed by a BSD-style license that can be
+found in the LICENSE file.
+-->
+<!-- Settings > Performance (ZincPerformanceSettings). Values are stored by
+     ZincPerformancePrefs and the profile's PrefService, so none of these
+     preferences persist themselves. -->
+<PreferenceScreen
+    xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <org.chromium.components.browser_ui.settings.ChromeBasePreferenceCategory
+        android:key="zinc_opening_section"
+        android:title="@string/zinc_performance_opening_section" />
+
+    <org.chromium.components.browser_ui.settings.ChromeSwitchPreference
+        android:key="zinc_faster_startup"
+        android:persistent="false"
+        android:title="@string/zinc_performance_faster_startup"
+        android:summary="@string/zinc_performance_faster_startup_summary" />
+
+    <org.chromium.components.browser_ui.settings.ChromeSwitchPreference
+        android:key="zinc_lighter_tab_restore"
+        android:persistent="false"
+        android:title="@string/zinc_performance_lighter_tab_restore"
+        android:summary="@string/zinc_performance_lighter_tab_restore_summary" />
+
+    <org.chromium.components.browser_ui.settings.ChromeSwitchPreference
+        android:key="zinc_open_to_new_tab"
+        android:persistent="false"
+        android:title="@string/zinc_performance_open_to_new_tab"
+        android:summary="@string/zinc_performance_open_to_new_tab_summary" />
+
+    <org.chromium.components.browser_ui.settings.ChromeBasePreferenceCategory
+        android:key="zinc_new_tabs_section"
+        android:title="@string/zinc_performance_new_tabs_section" />
+
+    <org.chromium.components.browser_ui.settings.ChromeSwitchPreference
+        android:key="zinc_preconnect_new_tabs"
+        android:persistent="false"
+        android:title="@string/zinc_performance_preconnect_new_tabs"
+        android:summary="@string/zinc_performance_preconnect_new_tabs_summary" />
+
+    <org.chromium.components.browser_ui.settings.ChromeSwitchPreference
+        android:key="zinc_discover_feed"
+        android:persistent="false"
+        android:title="@string/zinc_performance_discover_feed"
+        android:summary="@string/zinc_performance_discover_feed_summary" />
+
+    <org.chromium.components.browser_ui.settings.ChromeBasePreferenceCategory
+        android:key="zinc_restart_section"
+        android:title="@string/zinc_performance_restart_section" />
+
+    <org.chromium.components.browser_ui.settings.ChromeBasePreference
+        android:key="zinc_restart"
+        android:title="@string/zinc_performance_restart"
+        android:summary="@string/zinc_performance_restart_summary" />
+
+</PreferenceScreen>

@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Zinc Authors <zinc@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 21:05:12 +0000
+Subject: [PATCH 19/19] Zinc: Turn off the Discover feed by default
+
+The feed needs Google services that Zinc's builds have no API keys for,
+so on Zinc it only ever showed "Can't refresh Discover", while its
+stream and header still cost time on every New Tab page. Register its
+enable pref (ntp_snippets.enable, the pref the enterprise policy for the
+feed sets) as false. The New Tab page then has no feed at all, as with
+the policy; Settings > Performance > Discover feed turns it back on.
+---
+ components/feed/core/shared_prefs/pref_names.cc | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/components/feed/core/shared_prefs/pref_names.cc b/components/feed/core/shared_prefs/pref_names.cc
+index 50f880e7..53c286d5 100644
+--- a/components/feed/core/shared_prefs/pref_names.cc
++++ b/components/feed/core/shared_prefs/pref_names.cc
+@@ -24,7 +24,10 @@ const char kArticlesListVisible[] = "ntp_snippets.list_visible";
+ const char kEnableSnippetsByDse[] = "ntp_snippets_by_dse.enable";
+ 
+ void RegisterFeedSharedProfilePrefs(PrefRegistrySimple* registry) {
+-  registry->RegisterBooleanPref(kEnableSnippets, true);
++  // Zinc: the Discover feed is off by default. It needs Google services that
++  // Zinc's builds have no API keys for, and the New Tab page opens faster
++  // without it. Settings > Performance > Discover feed turns it on.
++  registry->RegisterBooleanPref(kEnableSnippets, false);
+   registry->RegisterBooleanPref(kArticlesListVisible, true);
+   registry->RegisterBooleanPref(kEnableSnippetsByDse, true);
+ }

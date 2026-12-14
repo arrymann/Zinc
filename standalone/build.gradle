@@ -1,6 +1,7 @@
-// Builds and tests the pure-Java part of Zinc (the toolbar model) without a
-// Chromium checkout. The sources live in the overlay so there is exactly one
-// copy of them; only the build annotations are stubbed.
+// Builds and tests the pure-Java parts of Zinc (the toolbar model and the
+// feature switch merging) without a Chromium checkout. The sources live in the
+// overlay so there is exactly one copy of them; only the build annotations are
+// stubbed.
 
 plugins {
     id 'java'
@@ -19,22 +20,29 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
 }
 
-def coreDir = '../overlay/chrome/browser/ui/android/toolbar/java/src'
-def corePackage = 'org/chromium/chrome/browser/toolbar/zinc/core/'
+// The plain-Java ("core") packages and the source directories they live in.
+def coreDirs = [
+    '../overlay/chrome/browser/ui/android/toolbar/java/src',
+    '../overlay/chrome/android/java/src',
+]
+def corePackages = [
+    'org/chromium/chrome/browser/toolbar/zinc/core/',
+    'org/chromium/chrome/browser/zinc/core/',
+]
 
 sourceSets {
     main {
         java {
-            srcDirs = ['stubs', coreDir]
+            srcDirs = ['stubs'] + coreDirs
             include 'org/chromium/build/annotations/**'
-            include corePackage + '**'
+            corePackages.each { include it + '**' }
             exclude '**/*Test.java'
         }
     }
     test {
         java {
-            srcDirs = [coreDir]
-            include corePackage + '**/*Test.java'
+            srcDirs = coreDirs
+            corePackages.each { include it + '**/*Test.java' }
         }
     }
 }

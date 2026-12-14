@@ -243,6 +243,54 @@ position cannot be changed (tablets, cars), as
   at the top, drawn over the image; moving the address bar while the page
   shows refreshes the tint through `NtpThemeStateProvider`.
 
+## Links from other apps
+
+Android lists an app under *Open with* only if one of its intent filters
+matches the intent, MIME type included. Upstream's `IntentDispatcher` takes
+http(s) links without a type or typed as a web page (`text/html`,
+`text/plain`, `application/xhtml+xml`), so apps that hand over a download
+link with the file's type, such as the GitHub app for an Actions artifact
+(`application/zip`), did not list Zinc. Patch `0015` adds a filter for http(s)
+links of any type. `LaunchIntentDispatcher` and `IntentHandler` only look at
+the type of `content:` and `file:` intents (for MHTML), so such a link opens
+in a tab like any other, and a file the server sends downloads as usual.
+
+Settings > *Default browser*, which upstream already has, opens Android's
+default apps settings, where Zinc can be chosen.
+
+## Settings > Performance
+
+Patch `0016` adds Settings > Performance (`ZincPerformanceSettings`, in
+`chrome_java`):
+
+| Switch | Default | What it changes |
+| --- | --- | --- |
+| Faster startup | on | Chromium's `AndroidStartupImprovements` feature: Find in page, reading mode and other rarely used tools are set up after the first page shows. Zinc's toolbar actions for them create them on demand. |
+| Lighter tab restore | on | Chromium's `ClankStartupTabOptimizations` feature: less work for each tab restored at startup. |
+| Open to a new tab | off | Patch `0018`: a start of the tabbed activity from the launcher shows a New Tab page instead of the last active tab, through the path upstream uses after hours away (`shouldShowNtpAsHomeSurfaceAtStartup`). Not on resume, after a recreate or update, in Incognito or on desktop-class devices. |
+| Connect early | on | Chromium's `PreconnectOnTabCreation` feature: `ChromeTabCreator` asks `WarmupManager` to preconnect to a new tab's URL while the tab is created, if *Preload pages* allows it and not on low-end devices. Upstream passed `url.getScheme()`, which `WarmupManager` cannot parse as a URL, so it never preconnected; patch `0017` passes the spec. |
+| Discover feed | off | The profile pref `ntp_snippets.enable` (`Pref.ENABLE_SNIPPETS`), which the New Tab page observes, so it applies at once. Patch `0019` registers it as off by default. The switch is locked when an enterprise policy sets the pref. |
+
+The three feature switches are stored in app-level SharedPreferences
+(`Chrome.Zinc.*` keys in `ChromePreferenceKeys`), not in the profile, because
+they are needed before the native library loads. `ChromeApplicationImpl`
+calls `ZincPerformancePrefs.applyToCommandLine()` when the browser process
+starts. It adds each feature to `--enable-features` or `--disable-features`
+on the Java `CommandLine` (`zinc.core.ZincFeatureSwitches`), which the native
+library copies when it loads; a feature that is already in either switch, set
+by hand, keeps that value. `chrome://flags` adds its own entries later, and a
+feature disabled in either place stays disabled, because `FeatureList` gives
+disabled features precedence.
+
+Java code reads `AndroidStartupImprovements` and
+`ClankStartupTabOptimizations` before the native library loads, through
+`CachedFlag`s, whose values Chrome stores at each startup for the next one.
+`ZincPerformancePrefs.setEnabled()` stores the new value there too, so that
+on the next start the Java side and the native side agree.
+
+*Restart Zinc* calls `ApplicationLifetime.terminate(/* restart= */ true)`
+after a confirmation dialog.
+
 ## Google accounts
 
 Signing in to the browser needs the Google accounts on the device, which
@@ -263,9 +311,10 @@ seems to have no accounts, and "Add account to device" crashed. Patch `0008`:
 
 ## Tests
 
-- `standalone/` compiles `zinc.core` with stub annotations and runs its JUnit
-  tests with Gradle, without Chromium. The same test files are listed in the
-  toolbar's `junit` target, so they also run as part of Chromium's
+- `standalone/` compiles the two `zinc.core` packages (the toolbar model and
+  `ZincFeatureSwitches`) with stub annotations and runs their JUnit tests with
+  Gradle, without Chromium. The toolbar model's test files are also listed in
+  the toolbar's `junit` target, so they also run as part of Chromium's
   `chrome_junit_tests`.
 - `ZincToolbarActionHandlerUnitTest` (Robolectric, in Chromium) checks that
   every action has a handler and is dispatched correctly.

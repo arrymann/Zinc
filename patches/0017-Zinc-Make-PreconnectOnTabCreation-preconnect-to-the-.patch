@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Zinc Authors <zinc@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 21:04:26 +0000
+Subject: [PATCH 17/19] Zinc: Make PreconnectOnTabCreation preconnect to the
+ tab's URL
+
+ChromeTabCreator passed url.getScheme() to
+WarmupManager.maybePreconnectUrlAndSubResources(), which parses the
+string as a URL and returns unless its scheme is http or https. A bare
+"https" has no scheme, so the feature never preconnected. Pass the
+URL's spec, as the Custom Tabs callers of the same method do.
+
+Settings > Performance > Connect early turns the feature on.
+---
+ .../chromium/chrome/browser/tabmodel/ChromeTabCreator.java    | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/ChromeTabCreator.java b/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/ChromeTabCreator.java
+index 322ff2a7..c5af0f67 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/ChromeTabCreator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabmodel/ChromeTabCreator.java
+@@ -129,7 +129,9 @@ public class ChromeTabCreator implements TabCreator, NeedsTabModel, NeedsTabMode
+         // Only preconnect if we are allowed to trigger preloading.
+         if (PreloadPagesSettingsBridge.getState(profile) == PreloadPagesState.NO_PRELOADING) return;
+ 
+-        WarmupManager.getInstance().maybePreconnectUrlAndSubResources(profile, url.getScheme());
++        // Zinc: pass the URL, not just its scheme. WarmupManager parses the string as a URL, and a
++        // bare scheme such as "https" has none, so upstream never preconnected anything.
++        WarmupManager.getInstance().maybePreconnectUrlAndSubResources(profile, url.getSpec());
+     }
+ 
+     /**

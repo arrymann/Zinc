@@ -97,7 +97,7 @@ apksigner sign --ks zinc-release.jks --out Zinc-signed.apk dist/Zinc-*.apk
 - **Check your work** without a Chromium checkout:
 
   ```sh
-  gradle -p standalone test        # toolbar model unit tests
+  gradle -p standalone test        # toolbar model and feature switch unit tests
   scripts/verify_patches.sh        # patches apply, references resolve
   ```
 

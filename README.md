@@ -19,6 +19,11 @@ them:
   an extension from the puzzle menu with one tap, unpin it by long-pressing
   its icon, drag icons to reorder them. Extensions that do not fit stay in the
   puzzle menu instead of squeezing the address box.
+- **Opens links and downloads from other apps**, including download links
+  that apps hand over with a file type, such as GitHub artifacts, and can be
+  your default browser.
+- **Settings > Performance** has a switch for each startup and new tab
+  speed-up.
 
 ![Zinc toolbar layout: button, address box, button, pinned extensions, puzzle button, menu](docs/images/toolbar-layout.svg)
 
@@ -35,7 +40,7 @@ top of one pinned Chromium release:
 | `patches/` | Changes to existing Chromium files, applied in the order of `patches/series`. |
 | `args/` | GN build configurations (release arm64, release x64, developer). |
 | `scripts/` | Fetch Chromium, apply Zinc, build, refresh patches, verify patches. |
-| `standalone/` | Gradle build that unit-tests the toolbar model without a Chromium checkout. |
+| `standalone/` | Gradle build that unit-tests the toolbar model and the performance switches without a Chromium checkout. |
 | `tools/` | Icon generator and the consistency checker used by CI. |
 
 The patches:
@@ -79,6 +84,21 @@ The patches:
     address bar to the top on the New Tab page, where the page's search box
     stands in for it. Zinc keeps it at the bottom, as on every other page,
     unless you put it at the top; the search box stays in the page.
+15. **Download links from other apps**: apps such as GitHub's open a download
+    link with the file's type (for example `application/zip`), which
+    Chromium does not accept, so Zinc was missing from their *Open with*
+    list. Zinc accepts web links of any type; the file then downloads.
+16. **Settings > Performance**: switches for three startup and new tab
+    features that Chromium has but leaves off (*Faster startup*, *Lighter
+    tab restore*, *Connect early*) and for the options of patches 18 and 19,
+    and a button that restarts Zinc to apply them.
+17. **Connect early that works**: Chromium's experiment to start connecting
+    to a site while its tab opens passed only the URL's scheme, such as
+    `https`, so it never connected.
+18. **Open to a new tab** when Zinc starts from the home screen (off by
+    default).
+19. **Discover feed off by default**: its articles need Google services that
+    Zinc cannot use.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the pieces fit
 together.
@@ -128,6 +148,30 @@ new Incognito tab); if you let go early, it slides back out, as a tab would.
 in 3 rows of 4 (11 and *Add shortcut* while you can still pin more). Long-press
 a shortcut to pin, edit or remove it; drag pinned shortcuts to reorder them.
 
+**Open links and downloads from other apps**: Zinc is listed when another app
+opens a web link, also for a download link that the app hands over with a
+file type, such as an artifact in the GitHub app. To make Zinc your default
+browser, go to Settings > *Default browser*, which opens Android's default
+apps settings. GitHub only lets signed-in users download artifacts, so sign
+in to github.com in Zinc first.
+
+**Make Zinc open faster**: Settings > *Performance*. Changes apply after
+*Restart Zinc* at the bottom of the page (tabs reopen, Incognito tabs close),
+except the Discover feed switch, which applies at once.
+
+- *Faster startup* (on): sets up tools you use less often, like Find in page
+  and reading mode, after your page shows instead of before.
+- *Lighter tab restore* (on): Zinc does less work for each tab it reopens when
+  it starts.
+- *Open to a new tab* (off): when Zinc starts from the home screen, it shows a
+  new tab instead of loading the last page again. Your tabs stay open in the
+  tab switcher. Switching back to Zinc while it is still running keeps the
+  current tab.
+- *Connect early* (on): new tabs start connecting to their site while the tab
+  opens, if Settings > Privacy and security > *Preload pages* allows it.
+- *Discover feed* (off): article suggestions on the New Tab page. They need
+  Google services that Zinc cannot use, and new tabs open faster without them.
+
 **Install extensions**: open the [Chrome Web Store](https://chromewebstore.google.com)
 (also from the extensions menu: *Open Chrome Web Store* or *Discover more
 extensions*), tap *Add to Chrome*, then *Add extension*. The store also shows
@@ -157,7 +201,9 @@ What has been verified:
   (`scripts/verify_patches.sh`, also run in CI), and every source file,
   string and resource the patches reference exists (`tools/check_zinc_tree.py`).
 - The toolbar model (button layout rules, persistence format, width planning)
-  is covered by unit tests that run without Chromium (`gradle -p standalone test`).
+  and the way Settings > Performance merges its features into the command
+  line are covered by unit tests that run without Chromium
+  (`gradle -p standalone test`).
 - All new and patched Java files parse with `javac`.
 - The *Build APK* workflow builds the arm64 APK (and an x86-64 one).
 - On Android emulators with 411dp, 360dp and 320dp wide screens (the *Device

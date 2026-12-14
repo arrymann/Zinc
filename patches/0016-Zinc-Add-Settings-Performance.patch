@@ -1,0 +1,207 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Zinc Authors <zinc@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 21:04:18 +0000
+Subject: [PATCH 16/19] Zinc: Add Settings > Performance
+
+A settings page with options that make Zinc and new tabs open faster.
+Three of them switch Chromium features that are off by default and that
+Zinc turns on by default:
+
+  * Faster startup (AndroidStartupImprovements): set up Find in page,
+    Reader mode and similar tools after the first page shows.
+  * Lighter tab restore (ClankStartupTabOptimizations): skip work for
+    each restored tab that is done again later anyway.
+  * Connect early (PreconnectOnTabCreation): preconnect to the site of a
+    tab while the tab is created.
+
+ZincPerformancePrefs keeps the choices in SharedPreferences and, when
+the browser process starts, turns them into --enable-features and
+--disable-features switches before the native library reads the command
+line. A feature named on the command line by hand keeps that value.
+Because Java reads two of the features through CachedFlags before the
+native library starts, a change also updates their cached values, so
+the next start uses the new value on both sides.
+
+The page also offers "Open to a new tab", the Discover feed switch and a
+Restart Zinc button, since the options apply when Zinc starts.
+---
+ chrome/android/chrome_java_resources.gni      |  1 +
+ chrome/android/chrome_java_sources.gni        |  3 +
+ .../android/java/res/xml/main_preferences.xml |  8 +++
+ .../chrome/browser/ChromeApplicationImpl.java |  5 ++
+ .../preferences/ChromePreferenceKeys.java     | 16 +++++
+ .../strings/android_chrome_strings.grd        | 61 +++++++++++++++++++
+ 6 files changed, 94 insertions(+)
+
+diff --git a/chrome/android/chrome_java_resources.gni b/chrome/android/chrome_java_resources.gni
+index c0bd35fe..927d3e58 100644
+--- a/chrome/android/chrome_java_resources.gni
++++ b/chrome/android/chrome_java_resources.gni
+@@ -659,4 +659,5 @@ chrome_java_resources = [
+   "java/res/xml/tracing_preferences.xml",
+   "java/res/xml/unified_account_settings_preferences.xml",
+   "java/res/xml/universal_opt_out_preferences.xml",
++  "java/res/xml/zinc_performance_preferences.xml",
+ ]
+diff --git a/chrome/android/chrome_java_sources.gni b/chrome/android/chrome_java_sources.gni
+index f8578aaf..c3ec7658 100644
+--- a/chrome/android/chrome_java_sources.gni
++++ b/chrome/android/chrome_java_sources.gni
+@@ -1378,6 +1378,9 @@ chrome_java_sources = [
+   "java/src/org/chromium/chrome/browser/webapps/WebappRegistry.java",
+   "java/src/org/chromium/chrome/browser/webapps/WebappTabUtils.java",
+   "java/src/org/chromium/chrome/browser/webshare/ShareServiceImplementationFactory.java",
++  "java/src/org/chromium/chrome/browser/zinc/ZincPerformancePrefs.java",
++  "java/src/org/chromium/chrome/browser/zinc/ZincPerformanceSettings.java",
++  "java/src/org/chromium/chrome/browser/zinc/core/ZincFeatureSwitches.java",
+ ]
+ 
+ if (enable_screen_capture) {
+diff --git a/chrome/android/java/res/xml/main_preferences.xml b/chrome/android/java/res/xml/main_preferences.xml
+index 2ce7328c..2a6015e9 100644
+--- a/chrome/android/java/res/xml/main_preferences.xml
++++ b/chrome/android/java/res/xml/main_preferences.xml
+@@ -140,6 +140,14 @@ found in the LICENSE file.
+         android:key="downloads"
+         android:order="29"
+         android:title="@string/menu_downloads"/>
++    <!-- Zinc: startup and new tab performance options. Sorted after
++         "Downloads" (same order, titles compared). -->
++    <org.chromium.components.browser_ui.settings.ChromeBasePreference
++        android:fragment="org.chromium.chrome.browser.zinc.ZincPerformanceSettings"
++        android:key="zinc_performance"
++        android:order="29"
++        android:title="@string/zinc_performance_settings_title"
++        android:summary="@string/zinc_performance_settings_main_summary"/>
+     <org.chromium.components.browser_ui.settings.ChromeBasePreference
+         android:fragment="org.chromium.chrome.browser.tracing.settings.DeveloperSettings"
+         android:key="developer"
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeApplicationImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeApplicationImpl.java
+index 13ce932a..ff3313a2 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeApplicationImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeApplicationImpl.java
+@@ -26,6 +26,7 @@ import org.chromium.chrome.browser.fonts.FontPreloader;
+ import org.chromium.chrome.browser.night_mode.SystemNightModeMonitor;
+ import org.chromium.chrome.browser.notifications.chime.ChimeDelegate;
+ import org.chromium.chrome.browser.profiles.ProfileResolver;
++import org.chromium.chrome.browser.zinc.ZincPerformancePrefs;
+ import org.chromium.components.browser_ui.util.BrowserUiUtilsCachedFlags;
+ import org.chromium.components.browser_ui.util.GlobalDiscardableReferencePool;
+ import org.chromium.components.embedder_support.browser_context.PartitionResolverSupplier;
+@@ -51,6 +52,10 @@ public class ChromeApplicationImpl extends SplitCompatApplication.Impl {
+         // base Impl for all other processes so that the chrome split is never loaded there.
+         assert SplitCompatApplication.isBrowserProcess();
+ 
++        // Zinc: turn the choices on Settings > Performance into feature switches before anything
++        // reads them, and before the native library reads the command line.
++        ZincPerformancePrefs.applyToCommandLine();
++
+         // Popup creation can be requested before the first ChromeActivity starts.
+         PopupCreatorFactory.setInstance(new PopupCreatorImpl());
+ 
+diff --git a/chrome/browser/preferences/android/java/src/org/chromium/chrome/browser/preferences/ChromePreferenceKeys.java b/chrome/browser/preferences/android/java/src/org/chromium/chrome/browser/preferences/ChromePreferenceKeys.java
+index 5c77b8be..a0c7d781 100644
+--- a/chrome/browser/preferences/android/java/src/org/chromium/chrome/browser/preferences/ChromePreferenceKeys.java
++++ b/chrome/browser/preferences/android/java/src/org/chromium/chrome/browser/preferences/ChromePreferenceKeys.java
+@@ -1126,6 +1126,18 @@ public final class ChromePreferenceKeys {
+     public static final String WINDOW_CONTROLS_OVERLAY_ENABLED_PACKAGES =
+             "Chrome.WindowControlsOverlay.EnabledPackages";
+ 
++    /** Zinc: Settings > Performance > Faster startup, see ZincPerformancePrefs. */
++    public static final String ZINC_FASTER_STARTUP = "Chrome.Zinc.FasterStartup";
++
++    /** Zinc: Settings > Performance > Lighter tab restore, see ZincPerformancePrefs. */
++    public static final String ZINC_LIGHTER_TAB_RESTORE = "Chrome.Zinc.LighterTabRestore";
++
++    /** Zinc: Settings > Performance > Open to a new tab, see ZincPerformancePrefs. */
++    public static final String ZINC_OPEN_TO_NEW_TAB = "Chrome.Zinc.OpenToNewTab";
++
++    /** Zinc: Settings > Performance > Connect early, see ZincPerformancePrefs. */
++    public static final String ZINC_PRECONNECT_NEW_TABS = "Chrome.Zinc.PreconnectNewTabs";
++
+     /** Zinc: the layout of the customizable toolbar buttons, see ZincToolbarConfig. */
+     public static final String ZINC_TOOLBAR_CONFIG = "Chrome.Zinc.ToolbarConfig";
+ 
+@@ -1382,6 +1394,10 @@ public final class ChromePreferenceKeys {
+                 VERTICAL_TABS_USER_RESIZED_WIDTH_DP,
+                 WEB_SIGNIN_ACCOUNT_PICKER_ACTIVE_DISMISSAL_COUNT,
+                 WINDOW_CONTROLS_OVERLAY_ENABLED_PACKAGES,
++                ZINC_FASTER_STARTUP,
++                ZINC_LIGHTER_TAB_RESTORE,
++                ZINC_OPEN_TO_NEW_TAB,
++                ZINC_PRECONNECT_NEW_TABS,
+                 ZINC_TOOLBAR_CONFIG);
+     }
+ 
+diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+index c3a74875..d250c03e 100644
+--- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
++++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+@@ -805,6 +805,67 @@ For more settings that use data to improve your Chrome experience, go to <ph nam
+       <message name="IDS_ZINC_EXTENSION_INSTALL_DIALOG_OBSCURED" desc="Zinc: Message shown when the user taps the extension install dialog while a window of another app covers part of the screen, which makes the dialog ignore taps." translateable="false">
+         Another app is showing on top of Zinc, so this dialog ignores taps. Close floating windows, chat bubbles or screen filters and try again.
+       </message>
++      <!-- Zinc: Settings > Performance. -->
++      <message name="IDS_ZINC_PERFORMANCE_SETTINGS_TITLE" desc="Zinc: Title of the Settings page with options that make Zinc open faster, and of its entry in Settings. [CHAR_LIMIT=32]" translateable="false">
++        Performance
++      </message>
++      <message name="IDS_ZINC_PERFORMANCE_SETTINGS_MAIN_SUMMARY" desc="Zinc: Summary of the Performance entry in Settings." translateable="false">
++        Open Zinc and new tabs faster
++      </message>
++      <message name="IDS_ZINC_PERFORMANCE_OPENING_SECTION" desc="Zinc: Header of the Performance settings section with options for when Zinc starts. [CHAR_LIMIT=32]" translateable="false">
++        Opening Zinc
++      </message>
++      <message name="IDS_ZINC_PERFORMANCE_FASTER_STARTUP" desc="Zinc: Title of a switch in Performance settings that defers setting up rarely used tools until after startup. [CHAR_LIMIT=32]" translateable="false">
++        Faster startup
++      </message>
++      <message name="IDS_ZINC_PERFORMANCE_FASTER_STARTUP_SUMMARY" desc="Zinc: Summary of the Faster startup switch in Performance settings." translateable="false">
++        Set up tools you use less often, like Find in page, after your page shows
++      </message>
++      <message name="IDS_ZINC_PERFORMANCE_LIGHTER_TAB_RESTORE" desc="Zinc: Title of a switch in Performance settings that reduces the work done for each tab restored at startup. [CHAR_LIMIT=32]" translateable="false">
++        Lighter tab restore
++      </message>
++      <message name="IDS_ZINC_PERFORMANCE_LIGHTER_TAB_RESTORE_SUMMARY" desc="Zinc: Summary of the Lighter tab restore switch in Performance settings." translateable="false">
++        Do less work for each tab that Zinc reopens when it starts
++      </message>
++      <message name="IDS_ZINC_PERFORMANCE_OPEN_TO_NEW_TAB" desc="Zinc: Title of a switch in Performance settings that shows a new tab when Zinc is opened from the launcher. [CHAR_LIMIT=32]" translateable="false">
++        Open to a new tab
++      </message>
++      <message name="IDS_ZINC_PERFORMANCE_OPEN_TO_NEW_TAB_SUMMARY" desc="Zinc: Summary of the Open to a new tab switch in Performance settings." translateable="false">
++        When you open Zinc from the home screen, start on a new tab instead of loading your last page again
++      </message>
++      <message name="IDS_ZINC_PERFORMANCE_NEW_TABS_SECTION" desc="Zinc: Header of the Performance settings section with options for new tabs. [CHAR_LIMIT=32]" translateable="false">
++        New tabs
++      </message>
++      <message name="IDS_ZINC_PERFORMANCE_PRECONNECT_NEW_TABS" desc="Zinc: Title of a switch in Performance settings that connects to a site while a tab for it opens. [CHAR_LIMIT=32]" translateable="false">
++        Connect early
++      </message>
++      <message name="IDS_ZINC_PERFORMANCE_PRECONNECT_NEW_TABS_SUMMARY" desc="Zinc: Summary of the Connect early switch in Performance settings. "Preload pages" is the name of a setting in Privacy and security." translateable="false">
++        Start connecting to a site while its tab opens. Follows the Preload pages setting in Privacy and security
++      </message>
++      <message name="IDS_ZINC_PERFORMANCE_DISCOVER_FEED" desc="Zinc: Title of a switch in Performance settings that shows or hides the Discover feed of article suggestions on the New Tab page. [CHAR_LIMIT=32]" translateable="false">
++        Discover feed
++      </message>
++      <message name="IDS_ZINC_PERFORMANCE_DISCOVER_FEED_SUMMARY" desc="Zinc: Summary of the Discover feed switch in Performance settings." translateable="false">
++        Article suggestions on the New Tab page. They need Google services that Zinc can't use, and new tabs open faster without them
++      </message>
++      <message name="IDS_ZINC_PERFORMANCE_RESTART_SECTION" desc="Zinc: Header of the Performance settings section with the button that restarts Zinc. [CHAR_LIMIT=32]" translateable="false">
++        Apply changes
++      </message>
++      <message name="IDS_ZINC_PERFORMANCE_RESTART" desc="Zinc: Title of the item in Performance settings that restarts Zinc. [CHAR_LIMIT=32]" translateable="false">
++        Restart Zinc
++      </message>
++      <message name="IDS_ZINC_PERFORMANCE_RESTART_SUMMARY" desc="Zinc: Summary of the Restart Zinc item in Performance settings." translateable="false">
++        Zinc applies these options when it starts. Discover feed changes apply right away
++      </message>
++      <message name="IDS_ZINC_PERFORMANCE_RESTART_DIALOG_TITLE" desc="Zinc: Title of the dialog that asks the user to confirm restarting Zinc. [CHAR_LIMIT=32]" translateable="false">
++        Restart Zinc?
++      </message>
++      <message name="IDS_ZINC_PERFORMANCE_RESTART_DIALOG_MESSAGE" desc="Zinc: Message of the dialog that asks the user to confirm restarting Zinc." translateable="false">
++        Your tabs reopen after the restart. Incognito tabs close.
++      </message>
++      <message name="IDS_ZINC_PERFORMANCE_RESTART_BUTTON" desc="Zinc: Button in the dialog that restarts Zinc. [CHAR_LIMIT=20]" translateable="false">
++        Restart
++      </message>
+ 
+       <!-- Address bar settings -->
+       <message name="IDS_ADDRESS_BAR_SETTINGS" desc="Title for Address Bar settings. [CHAR_LIMIT=32]">
