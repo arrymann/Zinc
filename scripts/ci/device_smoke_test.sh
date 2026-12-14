@@ -352,6 +352,13 @@ install_extension() {
     sleep 3
     snap "store-ready-${tries}"
     has "text:Add extension" && break
+    # The store shows browsers it does not take for Chrome a promo ("Switch
+    # to Chrome?", or one about Gemini in Chrome) that can cover Add to
+    # Chrome on a narrow screen. Close it.
+    if tap "desc:Don't use Chrome" "text:Don't use Chrome"; then
+      sleep 3
+      snap "store-promo-closed-${tries}"
+    fi
     tap "text:Add to Chrome" "desc:Add to Chrome" || break
     taps=$((taps + 1))
     wait_for 15 "install-dialog-${tries}" "text:Add extension" && break
