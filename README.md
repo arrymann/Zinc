@@ -131,12 +131,14 @@ a shortcut to pin, edit or remove it; drag pinned shortcuts to reorder them.
 **Install extensions**: open the [Chrome Web Store](https://chromewebstore.google.com)
 (also from the extensions menu: *Open Chrome Web Store* or *Discover more
 extensions*), tap *Add to Chrome*, then *Add extension*. The store also shows
-a "Switch to Chrome?" banner, as it does in every Chromium-based browser;
-installing works anyway. Manage extensions with *Manage extensions* in the
-extensions menu or at `chrome://extensions`. If Zinc says that another app is
-showing on top of it, close that app's floating window (a chat bubble, a
-screen filter, a picture-in-picture video) and tap again. If the store ever
-offers *Add to desktop* instead of *Add to Chrome*, reload the page.
+a "Switch to Chrome?" banner (or one about Gemini in Chrome), as it does in
+every Chromium-based browser; installing works anyway. On a narrow screen the
+banner can cover *Add to Chrome*: close the banner first. Manage extensions
+with *Manage extensions* in the extensions menu or at `chrome://extensions`.
+If Zinc says that another app is showing on top of it, close that app's
+floating window (a chat bubble, a screen filter, a picture-in-picture video)
+and tap again. If the store ever offers *Add to desktop* instead of
+*Add to Chrome*, reload the page.
 
 **Pin and unpin extensions**: open the extensions menu with the puzzle button
 next to ⋮ (or with ⋮ > *Open extensions menu*), tap the pin button next to an
@@ -165,7 +167,8 @@ What has been verified:
   to toolbar* off and on (with the switch, with the row, from the app menu,
   and twice in quick succession) without a crash; swiping left on the
   address bar of the last tab opens a new tab, and swiping sideways then only
-  switches tabs; and the New Tab page's shortcuts form rows of 4, at most 3.
+  switches tabs; and the New Tab page keeps the address bar at the bottom and
+  shows its shortcuts in rows of 4, at most 3.
 
 Testing on devices has only just started, so please report problems. Known
 gaps:
