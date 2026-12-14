@@ -20,7 +20,17 @@
 #    sheet about customizing it, whose scrim takes the swipes);
 # 5. checks that the New Tab page keeps the address bar at the bottom, along
 #    with the page's own search box;
-# 6. checks that the New Tab page's shortcuts form rows of 4, at most 3.
+# 6. checks that the New Tab page's shortcuts form rows of 4, at most 3;
+# 7. checks that Android offers Zinc for web links, also for a download link
+#    typed application/zip (checked right after installing);
+# 8. starts Zinc from the launcher 5 times after stopping it, logs how long
+#    each start took ("TotalTime" of "am start -W") and checks that Zinc
+#    shows the last page again;
+# 9. opens Settings > Performance, checks what its switches show at first,
+#    turns "Open to a new tab" on and restarts Zinc with "Restart Zinc";
+# 10. starts Zinc from the launcher again, which must now show a New Tab
+#    page, 5 times, and logs the times. The times are also saved to
+#    startup-times.txt.
 #
 # The extensions menu is opened with the puzzle button when the toolbar has
 # room for it, and from the app menu otherwise. Saves a screenshot and a UI
@@ -585,6 +595,137 @@ check_tile_grid() {
   fi
 }
 
+# offers_zinc NAME INTENT_ARGS...: checks that Android offers Zinc for a
+# VIEW intent with the BROWSABLE and DEFAULT categories and the given data
+# and type options (as for "am start"), as when an app opens a link.
+offers_zinc() {
+  local name="$1" found
+  shift
+  found="$(adb shell cmd package query-activities --brief \
+    -a android.intent.action.VIEW -c android.intent.category.BROWSABLE \
+    -c android.intent.category.DEFAULT "$@" | tr -d '\r' |
+    grep -E "^ *${pkg//./\\.}/" | head -n 1 | sed -E 's/^ +//')"
+  if [[ -n "${found}" ]]; then
+    log "OK: Android offers Zinc for ${name} (${found})"
+  else
+    fail "Android does not offer Zinc for ${name}"
+  fi
+}
+
+# scroll_list SELECTOR up|down: drags the content of the matching view (or
+# of the middle of the screen, if none matches) by a third of its height,
+# slowly so that it barely flings, to show what is below (up) or above
+# (down), and waits for it to settle.
+scroll_list() {
+  local bounds x1 y1 x2 y2 x from to
+  if ! bounds="$(python3 -I "${ui_tool}" --bounds "${last_dump}" "$1")"; then
+    bounds="0 $((screen_height / 4)) ${screen_width} $((screen_height * 3 / 4))"
+  fi
+  read -r x1 y1 x2 y2 <<< "${bounds}"
+  x=$(((x1 + x2) / 2))
+  from=$((y1 + (y2 - y1) * 2 / 3))
+  to=$((y1 + (y2 - y1) / 3))
+  if [[ "$2" == down ]]; then
+    local swap="${from}"
+    from="${to}"
+    to="${swap}"
+  fi
+  adb shell input swipe "${x}" "${from}" "${x}" "${to}" 1500
+  sleep 2
+}
+
+# open_performance NAME: opens Settings from the app menu, then Performance,
+# scrolling down to the items when needed. Succeeds when the page shows its
+# first switch.
+open_performance() {
+  local i
+  tap "${app_menu}" || return 1
+  sleep 3
+  snap "$1-app-menu"
+  for i in 1 2 3 4 5 6; do
+    tap "text:Settings" && break
+    [[ "${i}" == 6 ]] && return 1
+    scroll_list "id:app_menu_list" up
+    snap "$1-app-menu-${i}"
+  done
+  sleep 4
+  snap "$1-settings"
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    tap "text:Performance" && break
+    [[ "${i}" == 10 ]] && return 1
+    scroll_list "id:recycler_view" up
+    snap "$1-settings-${i}"
+  done
+  sleep 4
+  snap "$1"
+  has "text:Faster startup"
+}
+
+# show_row NAME up|down TITLE [switch]: scrolls the Settings page in the
+# given direction until it shows the row titled TITLE, with its switch if
+# "switch" is given, for at most 6 drags.
+show_row() {
+  local i
+  for i in 0 1 2 3 4 5 6; do
+    if has "text:$3"; then
+      [[ "${4:-}" != switch ]] && return 0
+      python3 -I "${ui_tool}" --switch "${last_dump}" "text:$3" > /dev/null &&
+        return 0
+    fi
+    [[ "${i}" == 6 ]] && return 1
+    scroll_list "id:recycler_view" "$2"
+    snap "$1-${i}"
+  done
+}
+
+# collect_switches NAME TITLE...: scrolls Settings > Performance down from
+# where it is to its last row, "Restart Zinc", and records in "switches"
+# what the switch of each row titled TITLE shows when it is first seen.
+declare -A switches
+collect_switches() {
+  local name="$1" i title state
+  shift
+  switches=()
+  for i in 1 2 3 4 5 6 7; do
+    for title in "$@"; do
+      if [[ -z "${switches[${title}]:-}" ]] && state="$(python3 -I \
+          "${ui_tool}" --switch "${last_dump}" "text:${title}")"; then
+        switches["${title}"]="${state}"
+      fi
+    done
+    has "text:Restart Zinc" && return 0
+    scroll_list "id:recycler_view" up
+    snap "${name}-${i}"
+  done
+}
+
+# cold_starts NAME COUNT: starts Zinc from the launcher COUNT times, each
+# time after stopping it ("am start -S -W"), and logs how long each start
+# took until Zinc showed its first frame and the median, also in
+# startup-times.txt. Waits 10 seconds after each start, so that the page
+# loads and Zinc settles. Leaves Zinc running and takes a snapshot.
+cold_starts() {
+  local name="$1" count="$2" i result total activity times=() median
+  for ((i = 1; i <= count; i++)); do
+    result="$(timeout 90 adb shell am start -S -W \
+      -a android.intent.action.MAIN -c android.intent.category.LAUNCHER \
+      -n "${launcher}" | tr -d '\r')"
+    total="$(grep -oE '^TotalTime: [0-9]+' <<< "${result}" | grep -oE '[0-9]+')"
+    activity="$(grep -E '^Activity: ' <<< "${result}" | cut -d ' ' -f 2)"
+    log "Start ${i} of ${count}: ${total:-?} ms to the first frame of" \
+      "${activity:-no activity}"
+    [[ -n "${total}" ]] && times+=("${total}")
+    sleep 10
+    crashed && break
+  done
+  median="$(printf '%s\n' "${times[@]}" | sort -n |
+    awk '{v[NR] = $1} END {if (NR) print v[int((NR + 1) / 2)]}')"
+  log "${name}: ${times[*]:-no times} ms; median ${median:-?} ms"
+  echo "${name}: ${times[*]:-no times} ms; median ${median:-?} ms" \
+    >> "${out}/startup-times.txt"
+  snap "${name}"
+}
+
 adb wait-for-device
 log "Device ABIs: $(adb shell getprop ro.product.cpu.abilist)"
 log "Display: $(adb shell wm size | tr -d '\r' | tail -n 1)," \
@@ -592,6 +733,9 @@ log "Display: $(adb shell wm size | tr -d '\r' | tail -n 1)," \
 screen_height="$(adb shell wm size | tr -d '\r' | tail -n 1 |
   grep -oE '[0-9]+x[0-9]+' | cut -d x -f 2)"
 screen_height="${screen_height:-1920}"
+screen_width="$(adb shell wm size | tr -d '\r' | tail -n 1 |
+  grep -oE '[0-9]+x[0-9]+' | cut -d x -f 1)"
+screen_width="${screen_width:-1080}"
 
 # With gesture navigation, the launcher takes swipes that start in a strip
 # along the bottom of the screen, such as sideways ones to switch apps, and
@@ -622,6 +766,14 @@ if ! adb shell pm path "${pkg}" > /dev/null; then
   fail "the APK did not install"
   finish
 fi
+
+log "== Links from other apps"
+offers_zinc "a web link" -d "https://example.com/"
+offers_zinc "a download link typed application/zip" \
+  -d "https://example.com/artifact.zip" -t application/zip
+launcher="$(adb shell cmd package resolve-activity --brief "${pkg}" |
+  tr -d '\r' | grep -E "^ *${pkg//./\\.}/" | tail -n 1 | sed -E 's/^ +//')"
+log "Launcher activity: ${launcher:-not found}"
 
 adb logcat -c
 adb logcat -b crash -c
@@ -783,5 +935,93 @@ else
   fail "the New Tab page shows no shortcuts"
 fi
 check "showing the New Tab page shortcuts" || finish
+
+if [[ -z "${launcher}" ]]; then
+  fail "Android found no launcher activity in Zinc"
+  finish
+fi
+
+log "== Starting from the launcher with the default settings"
+adb shell am start -a android.intent.action.VIEW -d "${test_url}?last-page" \
+  -p "${pkg}" > /dev/null
+for i in 1 2 3 4 5 6; do
+  sleep 5
+  snap "last-page-${i}"
+  [[ "$(url_text)" == *last-page* ]] && break
+done
+[[ "$(url_text)" == *last-page* ]] || fail "could not open ${test_url}?last-page"
+cold_starts "starts-with-last-page" 5
+check "starting Zinc from the launcher" || finish
+if [[ "$(url_text)" == *last-page* ]] && ! has "id:ntp_content"; then
+  log "OK: Zinc showed the last page again"
+else
+  fail "Zinc should show the last page again after a start from the" \
+    "launcher, not '$(url_text)'"
+fi
+
+log "== Settings > Performance"
+if ! open_performance "performance"; then
+  check "opening Settings > Performance" || finish
+  fail "could not open Settings > Performance"
+  finish
+fi
+check "opening Settings > Performance" || finish
+collect_switches "performance" "Faster startup" "Lighter tab restore" \
+  "Open to a new tab" "Connect early" "Discover feed"
+for row in "Faster startup:on" "Lighter tab restore:on" \
+    "Open to a new tab:off" "Connect early:on" "Discover feed:off"; do
+  title="${row%:*}"
+  want="${row##*:}"
+  shown="${switches[${title}]:-}"
+  if [[ "${shown}" == "${want}" ]]; then
+    log "OK: '${title}' is ${shown} at first"
+  else
+    fail "'${title}' should be ${want} at first, not ${shown:-missing}"
+  fi
+done
+if show_row "performance-up" down "Open to a new tab" switch &&
+    tap "text:Open to a new tab"; then
+  sleep 3
+  snap "open-to-new-tab-on"
+  shown="$(python3 -I "${ui_tool}" --switch "${last_dump}" \
+    "text:Open to a new tab")"
+  [[ "${shown}" == on ]] ||
+    fail "'Open to a new tab' should be on after a tap, not ${shown:-missing}"
+else
+  fail "could not tap 'Open to a new tab'"
+fi
+check "turning Open to a new tab on" || finish
+
+log "== Restart Zinc"
+if show_row "performance-down" up "Restart Zinc" && tap "text:Restart Zinc"; then
+  sleep 3
+  snap "restart-dialog"
+  if has "text:Restart Zinc?" &&
+      tap "text:Restart" "text:RESTART" "id:button1"; then
+    if wait_for 60 "restarted" "${app_menu}"; then
+      log "OK: Zinc restarted"
+    else
+      fail "Zinc did not come back after Restart Zinc"
+    fi
+  else
+    fail "Restart Zinc did not ask to restart"
+  fi
+else
+  fail "could not tap Restart Zinc"
+fi
+check "restarting Zinc" || finish
+
+log "== Starting from the launcher with Open to a new tab on"
+cold_starts "first-start-with-open-to-new-tab" 1
+check "starting Zinc from the launcher" || finish
+if has "id:ntp_content" ||
+    wait_for 20 "open-to-new-tab-ntp" "id:ntp_content"; then
+  log "OK: Zinc started on a New Tab page"
+else
+  fail "Zinc should start on a New Tab page with Open to a new tab on," \
+    "not on '$(url_text)'"
+fi
+cold_starts "starts-with-open-to-new-tab" 5
+check "starting Zinc from the launcher" || finish
 
 finish

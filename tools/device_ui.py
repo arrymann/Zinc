@@ -7,6 +7,7 @@
 Usage: device_ui.py DUMP.xml SELECTOR [SELECTOR...]
        device_ui.py --bounds DUMP.xml SELECTOR [SELECTOR...]
        device_ui.py --attr ATTRIBUTE DUMP.xml SELECTOR [SELECTOR...]
+       device_ui.py --switch DUMP.xml SELECTOR [SELECTOR...]
        device_ui.py --grid DUMP.xml SELECTOR
        device_ui.py --summary DUMP.xml
 
@@ -19,8 +20,11 @@ are tried in order and the first visible match wins.
 
 By default, prints "X Y SELECTOR" (the center of the view and the selector
 that matched). --bounds prints "LEFT TOP RIGHT BOTTOM" instead, and --attr
-the value of an attribute such as content-desc, on one line. These exit 1 if
-nothing matches.
+the value of an attribute such as content-desc, on one line. --switch prints
+"on" or "off" for the switch in the same row as the match, such as a Settings
+switch found by its title: the first checkable view inside the match's
+nearest clickable ancestor (or the match itself, if clickable). These exit 1
+if nothing matches (--switch also if the row has no visible switch).
 
 --grid looks at all visible matches, groups them into rows by their top edge,
 and prints "cells=N rows=R per_row=A,B,... names=X|Y|..." (names are the
@@ -90,6 +94,25 @@ def find_node(root, selectors):
         for node in root.iter('node'):
             if _matches(node, kind, value) and _bounds(node):
                 return node, selector
+    return None
+
+
+def switch_state(root, selectors):
+    """Returns 'on' or 'off' for the switch in the row of the first visible
+    match: the first visible checkable view inside the match's nearest
+    clickable ancestor, the match included. Returns None without one."""
+    found = find_node(root, selectors)
+    if not found:
+        return None
+    parents = {child: parent for parent in root.iter() for child in parent}
+    row = found[0]
+    while row is not None and row.get('clickable') != 'true':
+        row = parents.get(row)
+    if row is None:
+        return None
+    for node in row.iter('node'):
+        if node.get('checkable') == 'true' and _bounds(node):
+            return 'on' if node.get('checked') == 'true' else 'off'
     return None
 
 
@@ -172,7 +195,7 @@ def main(argv):
 
     mode = 'center'
     attribute = None
-    if args and args[0] in ('--bounds', '--grid'):
+    if args and args[0] in ('--bounds', '--grid', '--switch'):
         mode = args.pop(0)[2:]
     elif args and args[0] == '--attr' and len(args) > 1:
         mode = 'attr'
@@ -190,6 +213,12 @@ def main(argv):
     try:
         if mode == 'grid':
             print(grid(root, selectors[0]))
+            return 0
+        if mode == 'switch':
+            state = switch_state(root, selectors)
+            if state is None:
+                return 1
+            print(state)
             return 0
         found = find_node(root, selectors)
     except ValueError as e:
