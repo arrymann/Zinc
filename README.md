@@ -204,8 +204,10 @@ reachable from ⋮ > *Open extensions menu*.
 What has been verified:
 
 - The overlay and all patches apply cleanly to Chromium `157.0.8103.25`
-  (`scripts/verify_patches.sh`, also run in CI), and every source file,
-  string and resource the patches reference exists (`tools/check_zinc_tree.py`).
+  (`scripts/verify_patches.sh`, also run in CI), every source file,
+  string and resource the patches reference exists, and every XML file Zinc
+  adds or patches, string files and the manifest included, is well-formed
+  (`tools/check_zinc_tree.py`).
 - The toolbar model (button layout rules, persistence format, width planning)
   and the way Settings > Performance merges its features into the command
   line are covered by unit tests that run without Chromium

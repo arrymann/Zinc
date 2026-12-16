@@ -98,7 +98,7 @@ apksigner sign --ks zinc-release.jks --out Zinc-signed.apk dist/Zinc-*.apk
 
   ```sh
   gradle -p standalone test        # toolbar model and feature switch unit tests
-  scripts/verify_patches.sh        # patches apply, references resolve
+  scripts/verify_patches.sh        # patches apply, references resolve, XML parses
   ```
 
   CI runs both on every push.

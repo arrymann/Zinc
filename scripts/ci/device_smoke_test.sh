@@ -34,11 +34,13 @@
 # 10. starts Zinc from the launcher again, which must now show a New Tab
 #    page, 5 times, and logs the times. The times are also saved to
 #    startup-times.txt;
-# 11. checks that Zinc still has its Open with entry, then makes Zinc the
-#    default browser: a link must open in Zinc, also before Zinc starts
-#    again, and once Zinc has started, Android must list Zinc once, as the
-#    browser. Then makes the previous default browser the default again and
-#    brings Zinc back to the foreground, which must bring the entry back.
+# 11. checks that Zinc still has its Open with entry, and that picking the
+#    entry, as from the GitHub app's list, opens the link in Zinc, also a
+#    link typed application/zip. Then makes Zinc the default browser: a link
+#    must open in Zinc, also before Zinc starts again, and once Zinc has
+#    started, Android must list Zinc once, as the browser. Then makes the
+#    previous default browser the default again and brings Zinc back to the
+#    foreground, which must bring the entry back.
 #
 # The extensions menu is opened with the puzzle button when the toolbar has
 # room for it, and from the app menu otherwise. Saves a screenshot and a UI
@@ -662,6 +664,38 @@ opens_in() {
   fi
 }
 
+# picks_zinc NAME MARK INTENT_ARGS...: starts Zinc's Open with entry for
+# ${test_url}?MARK, with the given type options, the way an app such as
+# GitHub's does when Zinc is picked from its Open with list: an intent for
+# the entry itself, without a category, which Android delivers only if it
+# matches one of the entry's filters. Checks that Zinc then shows the page.
+picks_zinc() {
+  local name="$1" mark="$2" result i
+  shift 2
+  result="$(timeout 90 adb shell am start -W -n "${alias_entry}" \
+    -a android.intent.action.VIEW -d "${test_url}?${mark}" "$@" 2>&1 |
+    tr -d '\r')"
+  if grep -qE '^Error|Exception' <<< "${result}"; then
+    fail "Android did not start Zinc's Open with entry for ${name}:" \
+      "$(paste -sd ' ' - <<< "${result}")"
+    return 1
+  fi
+  for i in 1 2 3 4 5 6; do
+    sleep 5
+    snap "${mark}-${i}"
+    dismiss_promo "${mark}-${i}-promo"
+    [[ "$(url_text)" == *"${mark}"* ]] && break
+    crashed && break
+  done
+  check "picking Zinc for ${name}" || return 1
+  if [[ "$(url_text)" == *"${mark}"* ]]; then
+    log "OK: picking Zinc for ${name} opened it in Zinc"
+  else
+    fail "picking Zinc for ${name} should open ${test_url}?${mark} in Zinc," \
+      "not '$(url_text)'"
+  fi
+}
+
 # role_holder: prints the package of the default browser, if any.
 role_holder() {
   adb shell cmd role get-role-holders "${browser_role}" | tr -d '\r'
@@ -1117,6 +1151,10 @@ if [[ -n "${previous_browser}" && "${previous_browser}" != "${pkg}" ]]; then
   # its entry.
   offers_zinc "a web link after Zinc ran" "${alias_entry}" \
     -d "https://example.com/"
+  # Picking Zinc from such a list must open the link in Zinc.
+  picks_zinc "a web link" "open-with"
+  picks_zinc "a download link typed application/zip" "open-with-zip" \
+    -t application/zip
 fi
 adb shell am force-stop "${pkg}"
 adb shell cmd role add-role-holder "${browser_role}" "${pkg}" > /dev/null 2>&1

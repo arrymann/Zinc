@@ -356,4 +356,7 @@ seems to have no accounts, and "Add account to device" crashed. Patch `0008`:
 - `scripts/verify_patches.sh` applies everything to a sparse clone of the
   pinned Chromium and runs `tools/check_zinc_tree.py`, which checks that the
   files listed in GN, the strings in `android_chrome_strings.grd` and the
-  resources used by Zinc all exist.
+  resources used by Zinc all exist, that no Zinc string is defined twice, and
+  that every XML file Zinc adds or patches is well-formed, including
+  `AndroidManifest.xml` as rendered from its Jinja template, with Chromium's
+  own Jinja.

@@ -134,7 +134,7 @@ index 5c77b8be..a0c7d781 100644
      }
  
 diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
-index c3a74875..d250c03e 100644
+index c3a74875..b57647f7 100644
 --- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
 +++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
 @@ -805,6 +805,67 @@ For more settings that use data to improve your Chrome experience, go to <ph nam
@@ -175,7 +175,7 @@ index c3a74875..d250c03e 100644
 +      <message name="IDS_ZINC_PERFORMANCE_PRECONNECT_NEW_TABS" desc="Zinc: Title of a switch in Performance settings that connects to a site while a tab for it opens. [CHAR_LIMIT=32]" translateable="false">
 +        Connect early
 +      </message>
-+      <message name="IDS_ZINC_PERFORMANCE_PRECONNECT_NEW_TABS_SUMMARY" desc="Zinc: Summary of the Connect early switch in Performance settings. "Preload pages" is the name of a setting in Privacy and security." translateable="false">
++      <message name="IDS_ZINC_PERFORMANCE_PRECONNECT_NEW_TABS_SUMMARY" desc="Zinc: Summary of the Connect early switch in Performance settings. 'Preload pages' is the name of a setting in Privacy and security." translateable="false">
 +        Start connecting to a site while its tab opens. Follows the Preload pages setting in Privacy and security
 +      </message>
 +      <message name="IDS_ZINC_PERFORMANCE_DISCOVER_FEED" desc="Zinc: Title of a switch in Performance settings that shows or hides the Discover feed of article suggestions on the New Tab page. [CHAR_LIMIT=32]" translateable="false">
