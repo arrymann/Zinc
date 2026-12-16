@@ -44,13 +44,13 @@ index c0bd35fe..927d3e58 100644
 +  "java/res/xml/zinc_performance_preferences.xml",
  ]
 diff --git a/chrome/android/chrome_java_sources.gni b/chrome/android/chrome_java_sources.gni
-index f8578aaf..c3ec7658 100644
+index 7ea1caa1..d7a2bef9 100644
 --- a/chrome/android/chrome_java_sources.gni
 +++ b/chrome/android/chrome_java_sources.gni
-@@ -1378,6 +1378,9 @@ chrome_java_sources = [
-   "java/src/org/chromium/chrome/browser/webapps/WebappRegistry.java",
+@@ -1379,6 +1379,9 @@ chrome_java_sources = [
    "java/src/org/chromium/chrome/browser/webapps/WebappTabUtils.java",
    "java/src/org/chromium/chrome/browser/webshare/ShareServiceImplementationFactory.java",
+   "java/src/org/chromium/chrome/browser/zinc/ZincOpenWith.java",
 +  "java/src/org/chromium/chrome/browser/zinc/ZincPerformancePrefs.java",
 +  "java/src/org/chromium/chrome/browser/zinc/ZincPerformanceSettings.java",
 +  "java/src/org/chromium/chrome/browser/zinc/core/ZincFeatureSwitches.java",

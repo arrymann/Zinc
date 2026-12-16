@@ -21,8 +21,11 @@
 # 5. checks that the New Tab page keeps the address bar at the bottom, along
 #    with the page's own search box;
 # 6. checks that the New Tab page's shortcuts form rows of 4, at most 3;
-# 7. checks that Android offers Zinc for web links, also for a download link
-#    typed application/zip (checked right after installing);
+# 7. checks that Android lists Zinc once, through its Open with entry, among
+#    the apps that can open a web link, also a download link typed
+#    application/zip, when an app asks the way the GitHub app does for an
+#    Actions artifact while another browser is the default, and that a link
+#    still opens in that browser (checked right after installing);
 # 8. starts Zinc from the launcher 5 times after stopping it, logs how long
 #    each start took ("TotalTime" of "am start -W") and checks that Zinc
 #    shows the last page again;
@@ -30,7 +33,12 @@
 #    turns "Open to a new tab" on and restarts Zinc with "Restart Zinc";
 # 10. starts Zinc from the launcher again, which must now show a New Tab
 #    page, 5 times, and logs the times. The times are also saved to
-#    startup-times.txt.
+#    startup-times.txt;
+# 11. checks that Zinc still has its Open with entry, then makes Zinc the
+#    default browser: a link must open in Zinc, also before Zinc starts
+#    again, and once Zinc has started, Android must list Zinc once, as the
+#    browser. Then makes the previous default browser the default again and
+#    brings Zinc back to the foreground, which must bring the entry back.
 #
 # The extensions menu is opened with the puzzle button when the toolbar has
 # room for it, and from the app menu otherwise. Saves a screenshot and a UI
@@ -595,21 +603,68 @@ check_tile_grid() {
   fi
 }
 
-# offers_zinc NAME INTENT_ARGS...: checks that Android offers Zinc for a
-# VIEW intent with the BROWSABLE and DEFAULT categories and the given data
-# and type options (as for "am start"), as when an app opens a link.
+# zinc_entries INTENT_ARGS...: prints Zinc's activities, one per line, among
+# those that Android lists for a VIEW intent with the given data and type
+# options (as for "am start") and no category, when an app asks without
+# flags. That is how an app such as GitHub's builds its "Open with" list:
+# Android then lists the default browser, but no other browser, and the
+# apps whose web filters do not make them a browser, such as Zinc's Open
+# with entry.
+zinc_entries() {
+  adb shell cmd package query-activities --brief \
+    -a android.intent.action.VIEW "$@" | tr -d '\r' |
+    grep -E "^ *${pkg//./\\.}/" | sed -E 's/^ +//'
+}
+
+# offers_zinc NAME WANT INTENT_ARGS...: checks that Android lists Zinc once,
+# as the activity WANT, for such an intent.
 offers_zinc() {
-  local name="$1" found
-  shift
-  found="$(adb shell cmd package query-activities --brief \
-    -a android.intent.action.VIEW -c android.intent.category.BROWSABLE \
-    -c android.intent.category.DEFAULT "$@" | tr -d '\r' |
-    grep -E "^ *${pkg//./\\.}/" | head -n 1 | sed -E 's/^ +//')"
-  if [[ -n "${found}" ]]; then
-    log "OK: Android offers Zinc for ${name} (${found})"
+  local name="$1" want="$2" entries
+  shift 2
+  entries="$(zinc_entries "$@")"
+  if [[ "${entries}" == "${want}" ]]; then
+    log "OK: Android lists Zinc once for ${name} (${entries})"
+  elif [[ -z "${entries}" ]]; then
+    fail "Android does not list Zinc for ${name}"
   else
-    fail "Android does not offer Zinc for ${name}"
+    fail "Android should list Zinc once for ${name}, as ${want}, not as" \
+      "$(paste -sd ' ' - <<< "${entries}")"
   fi
+}
+
+# wait_offers_zinc SECONDS NAME WANT INTENT_ARGS...: waits up to SECONDS
+# until Android lists Zinc once, as WANT, for such an intent, as Zinc
+# updates its Open with entry in the background, then checks it.
+wait_offers_zinc() {
+  local seconds="$1" name="$2" want="$3" i
+  shift 3
+  for ((i = 0; i < seconds; i += 3)); do
+    [[ "$(zinc_entries "$@")" == "${want}" ]] && break
+    sleep 3
+  done
+  offers_zinc "${name}" "${want}" "$@"
+}
+
+# opens_in NAME WANT INTENT_ARGS...: checks that Android resolves an intent
+# with the given options (as for "am start", plus --query-flags) to WANT: an
+# activity (PACKAGE/CLASS), or any activity of a package.
+opens_in() {
+  local name="$1" want="$2" found
+  shift 2
+  found="$(adb shell cmd package resolve-activity --brief "$@" |
+    tr -d '\r' | tail -n 1 | sed -E 's/^ +//')"
+  if [[ "${found}" == "${want}" || "${found%%/*}" == "${want}" ]]; then
+    log "OK: ${name} opens in ${found}"
+  else
+    fail "${name} should open in ${want}, not in ${found:-nothing}"
+    log "Activities that match it:" "$(adb shell cmd package \
+      query-activities --brief "$@" | tr -d '\r' | paste -sd ' ' -)"
+  fi
+}
+
+# role_holder: prints the package of the default browser, if any.
+role_holder() {
+  adb shell cmd role get-role-holders "${browser_role}" | tr -d '\r'
 }
 
 # scroll_list SELECTOR up|down: drags the content of the matching view (or
@@ -699,11 +754,24 @@ collect_switches() {
   done
 }
 
+# dismiss_promo NAME: answers Cancel to Android's "Set Zinc as your default
+# browser app?" dialog, which Chromium asks Android to show at its third
+# start or later when another browser than Chrome, or none, is the default,
+# and takes the snapshot NAME.
+dismiss_promo() {
+  has "text:Set as default" || return 0
+  log "Declining Android's dialog about the default browser"
+  tap "text:Cancel" "text:CANCEL" "id:button2" ||
+    adb shell input keyevent KEYCODE_BACK
+  sleep 3
+  snap "$1"
+}
+
 # cold_starts NAME COUNT: starts Zinc from the launcher COUNT times, each
 # time after stopping it ("am start -S -W"), and logs how long each start
 # took until Zinc showed its first frame and the median, also in
 # startup-times.txt. Waits 10 seconds after each start, so that the page
-# loads and Zinc settles. Leaves Zinc running and takes a snapshot.
+# loads and Zinc settles, then takes a snapshot. Leaves Zinc running.
 cold_starts() {
   local name="$1" count="$2" i result total activity times=() median
   for ((i = 1; i <= count; i++)); do
@@ -716,6 +784,8 @@ cold_starts() {
       "${activity:-no activity}"
     [[ -n "${total}" ]] && times+=("${total}")
     sleep 10
+    snap "${name}-${i}"
+    dismiss_promo "${name}-${i}-promo"
     crashed && break
   done
   median="$(printf '%s\n' "${times[@]}" | sort -n |
@@ -723,7 +793,6 @@ cold_starts() {
   log "${name}: ${times[*]:-no times} ms; median ${median:-?} ms"
   echo "${name}: ${times[*]:-no times} ms; median ${median:-?} ms" \
     >> "${out}/startup-times.txt"
-  snap "${name}"
 }
 
 adb wait-for-device
@@ -768,9 +837,24 @@ if ! adb shell pm path "${pkg}" > /dev/null; then
 fi
 
 log "== Links from other apps"
-offers_zinc "a web link" -d "https://example.com/"
-offers_zinc "a download link typed application/zip" \
-  -d "https://example.com/artifact.zip" -t application/zip
+browser_role="android.app.role.BROWSER"
+# Zinc's activities for web links: the browser's, and the Open with entry,
+# which Zinc keeps on while another browser is the default.
+browser_entry="${pkg}/com.google.android.apps.chrome.IntentDispatcher"
+alias_entry="${pkg}/org.chromium.chrome.browser.zinc.ZincOpenWithAlias"
+# A link as Android resolves it for startActivity(), with MATCH_DEFAULT_ONLY.
+open_link=(--query-flags 0x10000 -a android.intent.action.VIEW
+  -d "https://example.com/")
+default_browser="$(role_holder)"
+log "Default browser: ${default_browser:-none}"
+if [[ -n "${default_browser}" && "${default_browser}" != "${pkg}" ]]; then
+  offers_zinc "a web link" "${alias_entry}" -d "https://example.com/"
+  offers_zinc "a download link typed application/zip" "${alias_entry}" \
+    -d "https://example.com/artifact.zip" -t application/zip
+  opens_in "a link" "${default_browser}" "${open_link[@]}"
+else
+  log "No other browser is the default: skipping the Open with checks"
+fi
 launcher="$(adb shell cmd package resolve-activity --brief "${pkg}" |
   tr -d '\r' | grep -E "^ *${pkg//./\\.}/" | tail -n 1 | sed -E 's/^ +//')"
 log "Launcher activity: ${launcher:-not found}"
@@ -1000,6 +1084,7 @@ if show_row "performance-down" up "Restart Zinc" && tap "text:Restart Zinc"; the
       tap "text:Restart" "text:RESTART" "id:button1"; then
     if wait_for 60 "restarted" "${app_menu}"; then
       log "OK: Zinc restarted"
+      dismiss_promo "restarted-promo"
     else
       fail "Zinc did not come back after Restart Zinc"
     fi
@@ -1023,5 +1108,71 @@ else
 fi
 cold_starts "starts-with-open-to-new-tab" 5
 check "starting Zinc from the launcher" || finish
+
+log "== Open with lists when the default browser changes"
+previous_browser="$(role_holder)"
+log "Default browser: ${previous_browser:-none}"
+if [[ -n "${previous_browser}" && "${previous_browser}" != "${pkg}" ]]; then
+  # Zinc has checked the default browser at each start: it must have kept
+  # its entry.
+  offers_zinc "a web link after Zinc ran" "${alias_entry}" \
+    -d "https://example.com/"
+fi
+adb shell am force-stop "${pkg}"
+adb shell cmd role add-role-holder "${browser_role}" "${pkg}" > /dev/null 2>&1
+if [[ "$(role_holder)" == "${pkg}" ]]; then
+  log "Zinc is the default browser"
+  # Zinc has not checked yet, so its Open with entry may still be on: links
+  # must open in Zinc all the same, also for an app that resolves a link
+  # without flags, as androidx.browser does to find the browser to use for
+  # Custom Tabs.
+  log "Zinc's entries for a web link before it starts:" \
+    "$(zinc_entries -d "https://example.com/" | paste -sd ' ' -)"
+  opens_in "a link" "${browser_entry}" "${open_link[@]}"
+  opens_in "a link resolved without flags" "${browser_entry}" \
+    -a android.intent.action.VIEW -d "http://"
+  adb shell am start -W -a android.intent.action.MAIN \
+    -c android.intent.category.LAUNCHER -n "${launcher}" > /dev/null
+  sleep 10
+  snap "started-as-default-browser"
+  check "starting Zinc as the default browser" || finish
+  wait_offers_zinc 90 "a web link with Zinc as the default browser" \
+    "${browser_entry}" -d "https://example.com/"
+  opens_in "a link" "${browser_entry}" "${open_link[@]}"
+
+  # Hand the default back while Zinc is in the background, then bring Zinc
+  # back to the foreground, where it checks again.
+  adb shell input keyevent KEYCODE_HOME
+  sleep 3
+  if [[ -n "${previous_browser}" ]]; then
+    adb shell cmd role add-role-holder "${browser_role}" \
+      "${previous_browser}" > /dev/null 2>&1
+  else
+    adb shell cmd role clear-role-holders "${browser_role}" > /dev/null 2>&1
+  fi
+  log "Default browser: $(role_holder)"
+  adb shell am start -W -a android.intent.action.MAIN \
+    -c android.intent.category.LAUNCHER -n "${launcher}" > /dev/null
+  sleep 5
+  snap "back-in-front"
+  dismiss_promo "back-in-front-promo"
+  check "bringing Zinc back to the foreground" || finish
+  if [[ -n "${previous_browser}" && "${previous_browser}" != "${pkg}" &&
+      "$(role_holder)" == "${previous_browser}" ]]; then
+    wait_offers_zinc 90 \
+      "a web link with ${previous_browser} as the default browser again" \
+      "${alias_entry}" -d "https://example.com/"
+    opens_in "a link" "${previous_browser}" "${open_link[@]}"
+  elif [[ -z "$(role_holder)" ]]; then
+    wait_offers_zinc 90 "a web link with no default browser" \
+      "${browser_entry}" -d "https://example.com/"
+  else
+    fail "could not make ${previous_browser:-no app} the default browser" \
+      "again (default: $(role_holder))"
+  fi
+else
+  fail "could not make Zinc the default browser (default:" \
+    "$(role_holder))"
+fi
 
 finish

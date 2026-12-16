@@ -19,8 +19,8 @@ them:
   an extension from the puzzle menu with one tap, unpin it by long-pressing
   its icon, drag icons to reorder them. Extensions that do not fit stay in the
   puzzle menu instead of squeezing the address box.
-- **Opens links and downloads from other apps**, including download links
-  that apps hand over with a file type, such as GitHub artifacts, and can be
+- **Listed next to your default browser** when another app offers a choice
+  of apps to open a link, such as a GitHub artifact to download, and it can be
   your default browser.
 - **Settings > Performance** has a switch for each startup and new tab
   speed-up.
@@ -84,10 +84,13 @@ The patches:
     address bar to the top on the New Tab page, where the page's search box
     stands in for it. Zinc keeps it at the bottom, as on every other page,
     unless you put it at the top; the search box stays in the page.
-15. **Download links from other apps**: apps such as GitHub's open a download
-    link with the file's type (for example `application/zip`), which
-    Chromium does not accept, so Zinc was missing from their *Open with*
-    list. Zinc accepts web links of any type; the file then downloads.
+15. **In other apps' *Open with* lists**: when a default browser is set,
+    Android leaves every other browser out of the list that an app such as
+    GitHub's shows for a link, so Zinc was missing next to Chrome. Zinc now
+    also takes web links, of any type, through a second entry that Android
+    does not count as a browser and never opens a link with by itself. Zinc
+    turns the entry off while it is the default browser, as Android then
+    lists Zinc anyway.
 16. **Settings > Performance**: switches for three startup and new tab
     features that Chromium has but leaves off (*Faster startup*, *Lighter
     tab restore*, *Connect early*) and for the options of patches 18 and 19,
@@ -148,12 +151,15 @@ new Incognito tab); if you let go early, it slides back out, as a tab would.
 in 3 rows of 4 (11 and *Add shortcut* while you can still pin more). Long-press
 a shortcut to pin, edit or remove it; drag pinned shortcuts to reorder them.
 
-**Open links and downloads from other apps**: Zinc is listed when another app
-opens a web link, also for a download link that the app hands over with a
-file type, such as an artifact in the GitHub app. To make Zinc your default
-browser, go to Settings > *Default browser*, which opens Android's default
-apps settings. GitHub only lets signed-in users download artifacts, so sign
-in to github.com in Zinc first.
+**Open links and downloads from other apps**: when an app shows a list of
+apps to open a link with, such as the GitHub app for an Actions artifact,
+Zinc is in it next to your default browser, also for a download link. Apps
+that open links without asking use the default browser: to open those in
+Zinc, make it your default browser in Settings > *Default browser*, which
+opens Android's default apps settings. After you change the default
+browser, open Zinc once so that it updates its place in these lists. GitHub
+only lets signed-in users download artifacts, so sign in to github.com in
+Zinc first.
 
 **Make Zinc open faster**: Settings > *Performance*. Changes apply after
 *Restart Zinc* at the bottom of the page (tabs reopen, Incognito tabs close),

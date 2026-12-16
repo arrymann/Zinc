@@ -1,0 +1,112 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Zinc Authors <zinc@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 21:02:35 +0000
+Subject: [PATCH 15/19] Zinc: Show Zinc next to the default browser in Open
+ with lists
+
+When a default browser is set, Android leaves every browser but that
+one out of the list of apps that can open a web link, where a browser
+is an app whose filter takes http(s) links of every host with the
+BROWSABLE category. Apps that show such a list themselves, such as the
+GitHub app for an Actions artifact, therefore offered the default
+browser (such as Chrome) and apps that take web links some other way,
+but not Zinc.
+
+Add ZincOpenWithAlias, an activity-alias of ChromeLauncherActivity with
+two filters for http(s) links, without a type and with any type. They
+name the host "*", so Android does not count them as a browser's, and
+Zinc is listed next to the default browser. They leave out the DEFAULT
+category, which Android requires to open a link by itself, so links
+still open in the default browser, and Android never asks which app to
+use because of them. When Zinc looks for apps made for a link it is
+about to open, it counts a "*" host as generic, like a browser's, and
+its other lookups only take filters with the DEFAULT category.
+
+When Zinc is the default browser, or no browser is, Android lists Zinc
+itself, so ZincOpenWith turns the alias off then rather than list Zinc
+twice. It checks after startup, like the PDF and media aliases, and
+whenever Zinc comes back to the foreground, as the default browser can
+change in Android's settings meanwhile.
+---
+ chrome/android/chrome_java_sources.gni        |  1 +
+ chrome/android/java/AndroidManifest.xml       | 32 +++++++++++++++++++
+ .../init/ProcessInitializationHandler.java    |  4 +++
+ 3 files changed, 37 insertions(+)
+
+diff --git a/chrome/android/chrome_java_sources.gni b/chrome/android/chrome_java_sources.gni
+index f8578aaf..7ea1caa1 100644
+--- a/chrome/android/chrome_java_sources.gni
++++ b/chrome/android/chrome_java_sources.gni
+@@ -1378,6 +1378,7 @@ chrome_java_sources = [
+   "java/src/org/chromium/chrome/browser/webapps/WebappRegistry.java",
+   "java/src/org/chromium/chrome/browser/webapps/WebappTabUtils.java",
+   "java/src/org/chromium/chrome/browser/webshare/ShareServiceImplementationFactory.java",
++  "java/src/org/chromium/chrome/browser/zinc/ZincOpenWith.java",
+ ]
+ 
+ if (enable_screen_capture) {
+diff --git a/chrome/android/java/AndroidManifest.xml b/chrome/android/java/AndroidManifest.xml
+index 8fbd3163..8e442461 100644
+--- a/chrome/android/java/AndroidManifest.xml
++++ b/chrome/android/java/AndroidManifest.xml
+@@ -405,6 +405,38 @@ by a child template that "extends" this file.
+                 android:resource="@xml/searchable" />
+         </activity-alias>
+ 
++        <!-- Zinc: lists Zinc next to the default browser in the lists of apps
++             that other apps show for opening a web link, such as the GitHub
++             app's for an Actions artifact. Android counts an app whose filter
++             takes http(s) links of every host with the BROWSABLE category as
++             a browser, and leaves every browser but the default one out of
++             those lists. These filters name the host "*", so Android does not
++             count them as a browser's, and they leave out the DEFAULT
++             category, so Android never opens a link with this alias by
++             itself. Zinc turns it off while Android lists Zinc itself: see
++             ZincOpenWith. -->
++        <activity-alias android:name="org.chromium.chrome.browser.zinc.ZincOpenWithAlias"
++            android:targetActivity="org.chromium.chrome.browser.document.ChromeLauncherActivity"
++            android:exported="true">
++            <intent-filter>
++                <action android:name="android.intent.action.VIEW" />
++                <category android:name="android.intent.category.BROWSABLE" />
++                <data android:scheme="http" />
++                <data android:scheme="https" />
++                <data android:host="*" />
++            </intent-filter>
++            <!-- Same filter as above, for links of any MIME type, such as a
++                 download link typed application/zip. -->
++            <intent-filter>
++                <action android:name="android.intent.action.VIEW" />
++                <category android:name="android.intent.category.BROWSABLE" />
++                <data android:scheme="http" />
++                <data android:scheme="https" />
++                <data android:host="*" />
++                <data android:mimeType="*/*" />
++            </intent-filter>
++        </activity-alias>
++
+         <!-- PDF viewing support. -->
+         <activity-alias android:name="org.chromium.chrome.browser.document.PdfLauncherActivityAlias"
+             android:targetActivity="org.chromium.chrome.browser.document.ChromeLauncherActivity"
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/init/ProcessInitializationHandler.java b/chrome/android/java/src/org/chromium/chrome/browser/init/ProcessInitializationHandler.java
+index f56da3a2..4ecdd32f 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/init/ProcessInitializationHandler.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/init/ProcessInitializationHandler.java
+@@ -117,6 +117,7 @@ import org.chromium.chrome.browser.util.AfterStartupTaskUtils;
+ import org.chromium.chrome.browser.webapps.ChromeWebApkHost;
+ import org.chromium.chrome.browser.webapps.WebApkUninstallTracker;
+ import org.chromium.chrome.browser.webapps.WebappRegistry;
++import org.chromium.chrome.browser.zinc.ZincOpenWith;
+ import org.chromium.components.background_task_scheduler.BackgroundTaskSchedulerFactory;
+ import org.chromium.components.browser_ui.accessibility.PageZoomUtils;
+ import org.chromium.components.browser_ui.photo_picker.DecoderServiceHost;
+@@ -689,6 +690,9 @@ public class ProcessInitializationHandler {
+ 
+         tasks.add(PdfUtils::updatePdfLauncherActivityEnabled);
+         tasks.add(MediaViewerUtils::updateMediaLauncherActivityEnabled);
++        // Zinc: lists Zinc in other apps' Open with lists while another
++        // browser is the default.
++        tasks.add(ZincOpenWith::startUpdating);
+ 
+         tasks.add(WebApkUninstallTracker::runDeferredTasks);
+ 

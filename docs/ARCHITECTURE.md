@@ -245,15 +245,49 @@ position cannot be changed (tablets, cars), as
 
 ## Links from other apps
 
-Android lists an app under *Open with* only if one of its intent filters
-matches the intent, MIME type included. Upstream's `IntentDispatcher` takes
-http(s) links without a type or typed as a web page (`text/html`,
-`text/plain`, `application/xhtml+xml`), so apps that hand over a download
-link with the file's type, such as the GitHub app for an Actions artifact
-(`application/zip`), did not list Zinc. Patch `0015` adds a filter for http(s)
-links of any type. `LaunchIntentDispatcher` and `IntentHandler` only look at
-the type of `content:` and `file:` intents (for MHTML), so such a link opens
-in a tab like any other, and a file the server sends downloads as usual.
+When an app asks Android which apps can open a web link, Android counts an
+activity whose matching intent filter takes http(s) links of every host with
+the BROWSABLE category as a browser, and if a default browser is set, it
+lists only that one of them. Other apps whose filters match are listed too,
+except when Android opens a link itself (with `MATCH_DEFAULT_ONLY`, as
+`startActivity()` does, or with the BROWSABLE and DEFAULT categories), where
+they must be approved for the link's domain. The GitHub app's *Open with*
+list for an Actions artifact showed Chrome, the default browser, and apps
+such as VLC Mobile Remote, but not Zinc, whose web filters are all a
+browser's.
+
+Android keeps one result per activity, from the first of its filters that
+matches, in the order of the manifest. Non-browser filters added to
+`IntentDispatcher` after its browser filter would never be used, and put
+before it, they would stop Zinc from working as the default browser. Patch
+`0015` therefore adds a separate activity-alias of `ChromeLauncherActivity`,
+`ZincOpenWithAlias`, with two filters for http(s) links: without a type, and
+with any type, such as a download link typed `application/zip`.
+
+- They name the host `*`, which matches every host, so Android does not
+  count them as a browser's, and Zinc is listed next to the default browser.
+- They leave out the DEFAULT category, so they never match when Android
+  opens a link itself: links still open in the default browser, and Android
+  never shows its chooser because of Zinc. An app that resolves a link
+  without flags, as androidx.browser does to find the browser for Custom
+  Tabs, still gets the default browser, as Android prefers a result whose
+  filter has the DEFAULT category.
+- When Zinc looks for apps made for a link it is about to open
+  (`ExternalNavigationHandler`), it counts a `*` host as generic, like a
+  browser's, and its other lookups take only DEFAULT filters.
+
+When Zinc is the default browser, or no browser is, Android lists Zinc's
+`IntentDispatcher` itself, so `ZincOpenWith` turns the alias off then, with
+`PackageManager.setComponentEnabledSetting()`, rather than list Zinc twice.
+Like upstream's PDF and media aliases, it checks in a deferred startup task,
+in the background, and it finds the default browser the way
+`DefaultBrowserInfo` does. It also checks whenever Zinc comes back to the
+foreground, as the default browser can change in Android's settings
+meanwhile; until it has, Zinc may be listed twice, or not at all.
+
+`LaunchIntentDispatcher` and `IntentHandler` only look at the type of
+`content:` and `file:` intents (for MHTML), so a typed link opens in a tab
+like any other, and a file the server sends downloads as usual.
 
 Settings > *Default browser*, which upstream already has, opens Android's
 default apps settings, where Zinc can be chosen.
