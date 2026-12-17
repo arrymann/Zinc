@@ -83,7 +83,10 @@ The patches:
 14. **Address bar at the bottom on the New Tab page**: upstream moves the
     address bar to the top on the New Tab page, where the page's search box
     stands in for it. Zinc keeps it at the bottom, as on every other page,
-    unless you put it at the top; the search box stays in the page.
+    unless you put it at the top; the search box stays in the page. A start
+    that shows a New Tab page also no longer waits for the page before
+    showing Zinc: upstream waits only so that the address bar does not jump,
+    and the wait made such starts take about twice as long.
 15. **In other apps' *Open with* lists**: when a default browser is set,
     Android leaves every other browser out of the list that an app such as
     GitHub's shows for a link, so Zinc was missing next to Chrome. Zinc now
@@ -223,6 +226,16 @@ What has been verified:
   address bar of the last tab opens a new tab, and swiping sideways then only
   switches tabs; and the New Tab page keeps the address bar at the bottom and
   shows its shortcuts in rows of 4, at most 3.
+- Also on those emulators, with Chrome as the default browser: other apps'
+  *Open with* lists show Zinc once for a web link and for a download link
+  typed `application/zip`, a link still opens in Chrome, and picking Zinc
+  opens the link in Zinc. With Zinc as the default browser, Android lists
+  Zinc once and links open in it; handing the default back to Chrome brings
+  the entry back.
+- Settings > Performance shows its defaults, and *Open to a new tab* and
+  *Restart Zinc* work. Starting from the home screen and restoring the last
+  page took a median of 1.2 to 2.2 s to the first frame on the three
+  emulators.
 
 Testing on devices has only just started, so please report problems. Known
 gaps:

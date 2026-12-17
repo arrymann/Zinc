@@ -18,6 +18,12 @@ Keep the toolbar where the user put it on the New Tab page too:
   box standing in for the location bar only then, and
   shouldShowToolbarOnTop(tab), which the tab switching animations use,
   agrees.
+- AppLaunchDrawBlocker agrees too. Upstream holds the first frame of a
+  start that shows a New Tab page until the page is ready, so that the
+  toolbar does not jump to the top when the page appears. With the
+  address bar at the bottom, the toolbar stays where it is, as on
+  tablets, where upstream does not hold the frame either. Holding it
+  made such starts take about twice as long to show Zinc.
 - Otherwise the New Tab page keeps its URL focus animations disabled.
   Upstream uses this state while a page loads from the New Tab page: the
   search box stays in the page instead of merging into the toolbar, and
@@ -34,8 +40,9 @@ Keep the toolbar where the user put it on the New Tab page too:
 ---
  .../chrome/browser/ntp/NewTabPage.java        | 14 ++++-
  .../browser/toolbar/ToolbarManager.java       | 26 ++++++++-
+ .../browser/ui/AppLaunchDrawBlocker.java      | 10 +++-
  .../toolbar/ToolbarPositionController.java    | 56 ++++++++++++++++++-
- 3 files changed, 91 insertions(+), 5 deletions(-)
+ 4 files changed, 100 insertions(+), 6 deletions(-)
 
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
 index ce184206..c71e73ad 100644
@@ -141,6 +148,34 @@ index a2969292..c5d55d33 100644
          } else {
              mIsNtpWithFakeboxShowingSupplier.set(false);
              maybeShowBottomToolbarIph();
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ui/AppLaunchDrawBlocker.java b/chrome/android/java/src/org/chromium/chrome/browser/ui/AppLaunchDrawBlocker.java
+index 055a78c7..d6d80c9a 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ui/AppLaunchDrawBlocker.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ui/AppLaunchDrawBlocker.java
+@@ -28,6 +28,7 @@ import org.chromium.chrome.browser.profiles.Profile;
+ import org.chromium.chrome.browser.search_engines.TemplateUrlServiceFactory;
+ import org.chromium.chrome.browser.tabmodel.TabPersistentStore.ActiveTabState;
+ import org.chromium.chrome.browser.tabmodel.TabPersistentStoreImpl;
++import org.chromium.chrome.browser.toolbar.ToolbarPositionController;
+ import org.chromium.components.embedder_support.util.UrlUtilities;
+ 
+ import java.util.function.Supplier;
+@@ -223,7 +224,14 @@ public class AppLaunchDrawBlocker {
+     /** Only block the draw if we believe the initial tab will be the NTP. */
+     private void maybeBlockDrawForInitialTab() {
+         @ActiveTabState int tabState = TabPersistentStoreImpl.readLastKnownActiveTabStatePref();
+-        boolean singleUrlBarMode = NewTabPage.isInSingleUrlBarMode(mIsTabletSupplier.get());
++        // Zinc: The New Tab page's search box stands in for the location bar, with the toolbar
++        // moved to the top, only while the address bar is set to show at the top. Otherwise the
++        // toolbar stays as it is when the page appears, as on tablets, so drawing it before the
++        // page is ready is fine.
++        boolean singleUrlBarMode =
++                NewTabPage.isInSingleUrlBarMode(mIsTabletSupplier.get())
++                        && ToolbarPositionController.shouldShowToolbarOnTopOnNtp(
++                                mViewSupplier.get().getContext());
+ 
+         String url = IntentHandler.getUrlFromIntent(mIntentSupplier.get());
+         boolean hasValidIntentUrl = !mShouldIgnoreIntentSupplier.get() && !TextUtils.isEmpty(url);
 diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarPositionController.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarPositionController.java
 index a066a05c..f304f8a2 100644
 --- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarPositionController.java

@@ -224,6 +224,12 @@ position cannot be changed (tablets, cars), as
 - `ToolbarManager` reports the New Tab page with the fake search box only
   then, and `ToolbarPositionController.shouldShowToolbarOnTop(tab)`, which
   the tab switching animations use, agrees.
+- `AppLaunchDrawBlocker`, which holds the first frame of a start whose first
+  tab will be a New Tab page until the page exists, holds it only then too.
+  Upstream holds it only in single URL bar mode, not on tablets, so that the
+  toolbar does not jump to the top when the page appears; with the address
+  bar at the bottom, the toolbar stays where it is. On the emulators, held
+  starts took about twice as long to their first frame.
 - Otherwise `NewTabPage` keeps its URL focus animations disabled
   (`NewTabPageCoordinator.setUrlFocusAnimationsDisabled()`), the state
   upstream uses while a page loads from the New Tab page: the search box does
@@ -301,7 +307,7 @@ Patch `0016` adds Settings > Performance (`ZincPerformanceSettings`, in
 | --- | --- | --- |
 | Faster startup | on | Chromium's `AndroidStartupImprovements` feature: Find in page, reading mode and other rarely used tools are set up after the first page shows. Zinc's toolbar actions for them create them on demand. |
 | Lighter tab restore | on | Chromium's `ClankStartupTabOptimizations` feature: less work for each tab restored at startup. |
-| Open to a new tab | off | Patch `0018`: a start of the tabbed activity from the launcher shows a New Tab page instead of the last active tab, through the path upstream uses after hours away (`shouldShowNtpAsHomeSurfaceAtStartup`). Not on resume, after a recreate or update, in Incognito or on desktop-class devices. |
+| Open to a new tab | off | Patch `0018`: a start of the tabbed activity from the launcher shows a New Tab page instead of the last active tab, through the path upstream uses after hours away (`shouldShowNtpAsHomeSurfaceAtStartup`). Not on resume, after a recreate or update, in Incognito or on desktop-class devices. With the address bar at the bottom, these starts draw before the New Tab page is ready (patch `0014`, `AppLaunchDrawBlocker`). |
 | Connect early | on | Chromium's `PreconnectOnTabCreation` feature: `ChromeTabCreator` asks `WarmupManager` to preconnect to a new tab's URL while the tab is created, if *Preload pages* allows it and not on low-end devices. Upstream passed `url.getScheme()`, which `WarmupManager` cannot parse as a URL, so it never preconnected; patch `0017` passes the spec. |
 | Discover feed | off | The profile pref `ntp_snippets.enable` (`Pref.ENABLE_SNIPPETS`), which the New Tab page observes, so it applies at once. Patch `0019` registers it as off by default. The switch is locked when an enterprise policy sets the pref. |
 

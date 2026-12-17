@@ -32,8 +32,11 @@
 # 9. opens Settings > Performance, checks what its switches show at first,
 #    turns "Open to a new tab" on and restarts Zinc with "Restart Zinc";
 # 10. starts Zinc from the launcher again, which must now show a New Tab
-#    page, 5 times, and logs the times. The times are also saved to
-#    startup-times.txt;
+#    page, 5 times, and logs the times. These starts restore the New Tab page
+#    of the start before, and their median must be at most 1.5 times that of
+#    the starts in step 8: with the address bar at the bottom, Zinc must not
+#    hold its first frame until the New Tab page is ready. The times are also
+#    saved to startup-times.txt;
 # 11. checks that Zinc still has its Open with entry, and that picking the
 #    entry, as from the GitHub app's list, opens the link in Zinc, also a
 #    link typed application/zip. Then makes Zinc the default browser: a link
@@ -75,6 +78,7 @@ last_dump=""
 last_summary=""
 failures=0
 server_pid=""
+cold_start_median=""
 
 log() { echo "[smoke] $*"; }
 
@@ -804,8 +808,9 @@ dismiss_promo() {
 # cold_starts NAME COUNT: starts Zinc from the launcher COUNT times, each
 # time after stopping it ("am start -S -W"), and logs how long each start
 # took until Zinc showed its first frame and the median, also in
-# startup-times.txt. Waits 10 seconds after each start, so that the page
-# loads and Zinc settles, then takes a snapshot. Leaves Zinc running.
+# startup-times.txt, and leaves the median in cold_start_median. Waits 10
+# seconds after each start, so that the page loads and Zinc settles, then
+# takes a snapshot. Leaves Zinc running.
 cold_starts() {
   local name="$1" count="$2" i result total activity times=() median
   for ((i = 1; i <= count; i++)); do
@@ -827,6 +832,7 @@ cold_starts() {
   log "${name}: ${times[*]:-no times} ms; median ${median:-?} ms"
   echo "${name}: ${times[*]:-no times} ms; median ${median:-?} ms" \
     >> "${out}/startup-times.txt"
+  cold_start_median="${median}"
 }
 
 adb wait-for-device
@@ -1069,6 +1075,7 @@ for i in 1 2 3 4 5 6; do
 done
 [[ "$(url_text)" == *last-page* ]] || fail "could not open ${test_url}?last-page"
 cold_starts "starts-with-last-page" 5
+last_page_median="${cold_start_median}"
 check "starting Zinc from the launcher" || finish
 if [[ "$(url_text)" == *last-page* ]] && ! has "id:ntp_content"; then
   log "OK: Zinc showed the last page again"
@@ -1142,6 +1149,25 @@ else
 fi
 cold_starts "starts-with-open-to-new-tab" 5
 check "starting Zinc from the launcher" || finish
+# These starts restore the New Tab page that the start before opened. With
+# the address bar at the bottom, the toolbar stays where it is when the page
+# appears, so Zinc must not hold its first frame until the page is ready:
+# held, these starts took about twice as long as those on the last page.
+ntp_median="${cold_start_median}"
+if [[ "${ntp_median}" =~ ^[0-9]+$ && "${last_page_median}" =~ ^[0-9]+$ ]]; then
+  if ((ntp_median * 2 > last_page_median * 3)); then
+    fail "starts on a New Tab page took ${ntp_median} ms to the first frame" \
+      "(median), over 1.5 times the ${last_page_median} ms of starts on the" \
+      "last page: Zinc should not wait for the New Tab page before drawing"
+  else
+    log "OK: starts on a New Tab page show the first frame about as soon as" \
+      "starts on the last page (median ${ntp_median} ms, against" \
+      "${last_page_median} ms)"
+  fi
+else
+  fail "could not compare the start-up times (medians: '${ntp_median}'" \
+    "and '${last_page_median}' ms)"
+fi
 
 log "== Open with lists when the default browser changes"
 previous_browser="$(role_holder)"
