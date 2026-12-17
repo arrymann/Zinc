@@ -233,9 +233,10 @@ What has been verified:
   Zinc once and links open in it; handing the default back to Chrome brings
   the entry back.
 - Settings > Performance shows its defaults, and *Open to a new tab* and
-  *Restart Zinc* work. Starting from the home screen and restoring the last
-  page took a median of 1.2 to 2.2 s to the first frame on the three
-  emulators.
+  *Restart Zinc* work. Starting from the home screen took a median of 0.9 to
+  1.6 s to the first frame on the three emulators, both when restoring the
+  last page and with *Open to a new tab* on. Before Zinc stopped waiting for
+  the New Tab page, starts with *Open to a new tab* on took 2.9 to 4.1 s.
 
 Testing on devices has only just started, so please report problems. Known
 gaps:
