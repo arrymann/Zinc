@@ -506,33 +506,45 @@ diagnose_swipe() {
   fi
 }
 
-# swipe_toolbar left|right NAME: swipes sideways across the address bar, or
-# across the middle of the toolbar if it shows no address bar (as on the New
-# Tab page with the address bar at the top, where the page's search box
-# stands in for it), and takes a snapshot.
+# swipe_toolbar left|right NAME: swipes sideways on the toolbar and takes a
+# snapshot. The swipe starts on the address bar, or in the middle of the
+# toolbar if it shows no address bar (as on the New Tab page with the address
+# bar at the top, where the page's search box stands in for it), and ends
+# near the far edge of the toolbar.
+#
+# Zinc switches tabs only if the swipe goes on for 90dp after Zinc first sees
+# it move, and a busy Zinc first sees the move late, all at once: a short,
+# quick swipe then bounces back. So the swipe is long and slow, and starts
+# once Zinc has had time for the work that the last UI dump gave it.
 swipe_toolbar() {
   local bounds x1 y1 x2 y2 y from to
   dismiss_ntp_tip "$2-tip-dismissed"
-  if bounds="$(python3 -I "${ui_tool}" --bounds "${last_dump}" "id:location_bar")"; then
-    read -r x1 y1 x2 y2 <<< "${bounds}"
-    from=$((x1 + (x2 - x1) * 9 / 10))
-    to=$((x1 + (x2 - x1) / 10))
-  elif bounds="$(python3 -I "${ui_tool}" --bounds "${last_dump}" "id:toolbar")"; then
-    read -r x1 y1 x2 y2 <<< "${bounds}"
-    from=$((x1 + (x2 - x1) * 55 / 100))
-    to=$((x1 + (x2 - x1) * 15 / 100))
-  else
+  if ! bounds="$(python3 -I "${ui_tool}" --bounds "${last_dump}" "id:toolbar")"; then
     fail "no toolbar to swipe on"
     return 1
   fi
-  if [[ "$1" == right ]]; then
-    local swap="${from}"
-    from="${to}"
-    to="${swap}"
+  read -r x1 y1 x2 y2 <<< "${bounds}"
+  if [[ "$1" == left ]]; then
+    to=$((x1 + (x2 - x1) * 5 / 100))
+  else
+    to=$((x1 + (x2 - x1) * 95 / 100))
+  fi
+  if bounds="$(python3 -I "${ui_tool}" --bounds "${last_dump}" "id:location_bar")"; then
+    read -r x1 y1 x2 y2 <<< "${bounds}"
+    if [[ "$1" == left ]]; then
+      from=$((x1 + (x2 - x1) * 9 / 10))
+    else
+      from=$((x1 + (x2 - x1) / 10))
+    fi
+  elif [[ "$1" == left ]]; then
+    from=$((x1 + (x2 - x1) * 55 / 100))
+  else
+    from=$((x1 + (x2 - x1) * 45 / 100))
   fi
   y=$(((y1 + y2) / 2))
   log "Swiping $1 on the toolbar from ${from} to ${to} at ${y}"
-  adb shell input swipe "${from}" "${y}" "${to}" "${y}" 300
+  sleep 2
+  adb shell input swipe "${from}" "${y}" "${to}" "${y}" 600
   sleep 4
   snap "$2"
 }
@@ -1045,14 +1057,16 @@ if [[ "$(tab_count)" == "${tabs}" ]] && has "id:ntp_content" "id:search_box"; th
   log "OK: swiping left went to the New Tab page again, without a new tab"
   check_ntp_address_bar "ntp-again-tip-dismissed"
 else
-  fail "swiping left should go to the New Tab page, with ${tabs} tabs," \
-    "not $(tab_count)"
+  fail "swiping left should go to the New Tab page, with ${tabs} tabs;" \
+    "found $(tab_count) tabs, at '$(url_text)'"
   diagnose_swipe
 fi
 
 log "== New Tab page shortcuts"
 dismiss_ntp_tip "ntp-tip-dismissed"
-if wait_for 30 "ntp-shortcuts" "id:tile_view_title"; then
+if ! has "id:ntp_content"; then
+  fail "no New Tab page to check the shortcuts on, at '$(url_text)'"
+elif wait_for 30 "ntp-shortcuts" "id:tile_view_title"; then
   show_tiles "ntp-shortcuts-shown"
   check_tile_grid
 else
